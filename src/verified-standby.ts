@@ -35,6 +35,11 @@ const fromHint = `SELECT s.name, s.verified_at_ms AS spare_verified, min(b.verif
   WHERE b.name = ? AND b.verified_at_ms > ? AND b.verified_at_ms <= ?
   AND ${candidate}`;
 
+// The two lookups, so the query-plan test (query-plans.test.ts) checks each.
+// This is the per-request path, so a lookup that walks a table costs every
+// request that needs a standby.
+export const STANDBY_SQL = { fromConfig, fromHint } as const;
+
 export async function readVerifiedStandby(
   db: SqlDatabase,
   input: StandbyLookup,

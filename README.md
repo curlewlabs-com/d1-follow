@@ -803,12 +803,16 @@ a table that already exists needs a step of its own that the deploy runs only
 when the column is missing.
 
 The ledger and the lane change log grow for the life of the environment, so no
-statement may walk either. The store's tests read SQLite's plan for each store
-statement and require every step on the ledger to search an index. A statement
-on the change log, whether the app's or the creator's, searches it by its key,
-the lane and then the sequence number. Its writers add a row per change of
-holder: the seed, once; the lane's own handoff, at most once per threshold; and
-an operator's, by hand.
+statement may walk either. `src/query-plans.test.ts` reads SQLite's plan for
+every statement over each schema with
+[d1-query-plan-gate](https://github.com/curlewlabs-com/d1-query-plan-gate): no
+statement scans a table except the whole-table reads it lists with what bounds
+each table, seeks an index range bounded only above, or builds an automatic
+index, and an index walk filters entries after its seek only in the statements
+it lists with what bounds the walk. A statement on the change log, whether the
+app's or the creator's, searches it by its key, the lane and then the sequence
+number. Its writers add a row per change of holder: the seed, once; the lane's
+own handoff, at most once per threshold; and an operator's, by hand.
 
 ## What this owns, and what the app supplies
 
@@ -900,8 +904,9 @@ bun run test
 The sources are pure functions and small classes with no package dependency: an
 app passes in its own `fetch`, its D1 result metadata and its clock, and the
 types the sources declare are shapes those values already satisfy. The tests run
-the store's statements against real SQLite (`bun:sqlite`) and read SQLite's plan
-for each, requiring every step on the ledger to search an index.
+the store's statements against real SQLite (`bun:sqlite`) and hold SQLite's plan
+for each to the rules sec."Schema changes" states, with d1-query-plan-gate, a
+development dependency only.
 
 **Nothing here may depend on an app.** The tsconfig's `rootDir` makes the
 typecheck refuse any source file the program reaches outside `src/`.

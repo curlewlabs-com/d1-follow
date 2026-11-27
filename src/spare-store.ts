@@ -17,7 +17,7 @@ import type { Colo } from "./colo";
 import { holdIdentity, releaseIdentity } from "./slot-identity";
 
 // Every statement this module runs, beside the store's CREATOR_SQL, so the
-// store's tests check each one's query plan the same way.
+// query-plan test (query-plans.test.ts) checks each one's plan the same way.
 export const SPARE_SQL = {
   // The spares (schema/creator.sql's follow_spare), in the registry's own
   // order: registration time, then name.

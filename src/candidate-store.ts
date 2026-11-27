@@ -16,8 +16,8 @@ import {
 import { HINT_WAIT_SQL } from "./hint-wait-store";
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 
-// Every statement this module runs, for the store's query-plan test beside
-// CREATOR_SQL's. Each table holds a row per colo or hint Cloudflare places
+// Every statement this module runs, for the query-plan test
+// (query-plans.test.ts) beside CREATOR_SQL's. Each table holds a row per colo or hint Cloudflare places
 // objects in, so a full read is a handful of rows.
 export const CANDIDATE_SQL = {
   readColos: "SELECT colo FROM follow_colo ORDER BY added_at_ms, colo",
