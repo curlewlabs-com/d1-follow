@@ -17,9 +17,10 @@ import type { PrimaryPlacement } from "./primary-colo";
 // The candidate colos as the pass knows them: read once, and added to as the
 // pass learns, so a colo learned in one pass is the next pass's to read. Each
 // add is written for `holder`, the pass lease's holder, and deletes every
-// hint's wait (candidate-store.ts).
+// region hint's wait (candidate-store.ts).
 export class PassCandidates {
-  // Whether this pass added a colo, after which it writes no hint's wait.
+  // Whether this pass added a colo, after which it writes no region hint's
+  // wait.
   private added = false;
 
   private constructor(
@@ -31,7 +32,7 @@ export class PassCandidates {
   // The stored candidates, with every colo a slot is registered in: a slot is
   // an object that landed there, so its colo joins the first time a pass reads
   // it, and stays a candidate after the slot leaves, its gap reported. Adding
-  // one ends every hint's wait, which shadow must not do, so a pass in
+  // one ends every region hint's wait, which shadow must not do, so a pass in
   // which no class acts (`acts` false) adds the colo and leaves every wait as
   // it was. While a wait stands (`waitsStand`) it reports that through `fail`,
   // since the waits then do not know of the colo; with none, as on a fresh
@@ -91,8 +92,8 @@ export class PassCandidates {
     return await this.record(colo, atMs, true);
   }
 
-  // Adds `colo`, ending every hint's wait only with `endWaits`; true when it
-  // joined.
+  // Adds `colo`, ending every region hint's wait only with `endWaits`; true
+  // when it joined.
   private async record(
     colo: Colo | null,
     atMs: number,
@@ -109,8 +110,8 @@ export class PassCandidates {
     return true;
   }
 
-  // True once this pass has sent a colo's add, which deletes every hint's
-  // wait.
+  // True once this pass has sent a colo's add, which deletes every region
+  // hint's wait.
   get addedAny(): boolean {
     return this.added;
   }
@@ -127,11 +128,11 @@ export class PassCandidates {
 
 // The region hints this pass probes through: the app's own, then each added
 // since, in order. A primary seen in a region none of them names adds that
-// region's hint, which stays, since the primary may return there; the colos
-// its probes land in become candidates as the app's hint's did.
+// region's region hint, which stays, since the primary may return there; the
+// colos its probes land in become candidates as the app's region hint's did.
 export async function syncRegionHints(pass: {
   readonly db: SqlDatabase;
-  // The app's own hint, which the pass always probes through.
+  // The app's own region hint, which the pass always probes through.
   readonly appHint: string;
   readonly primary: PrimaryPlacement | null;
   readonly atMs: number;

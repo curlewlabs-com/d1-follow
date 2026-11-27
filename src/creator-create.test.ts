@@ -156,9 +156,9 @@ describe("the primary's gap", () => {
 
 describe("region hints", () => {
   // A primary seen outside every region the creator probes would never get a
-  // slot beside it through the app's hint. The hint for its region joins,
-  // the colos its probes land in become candidates, and the primary's gap is
-  // attempted through it.
+  // slot beside it through the app's region hint. The region hint for its
+  // region joins, the colos its probes land in become candidates, and the
+  // primary's gap is attempted through it.
   test("adds the hint for a region the primary is seen in, and keeps it", async () => {
     await world.act();
     world.primary = { colo: AMS, region: "WEUR" };
@@ -175,7 +175,7 @@ describe("region hints", () => {
     expect(report.learnedColos).toEqual([DEN, AMS]);
     expect(report.gaps).toEqual([]);
 
-    // The primary may return, so the hint stays once it has been needed.
+    // The primary may return, so the region hint stays once it has been needed.
     world.clock += HOUR_MS;
     world.primary = { colo: ORD, region: "ENAM" };
     const back = await world.pass(cls);
@@ -187,8 +187,8 @@ describe("region hints", () => {
     ]);
   });
 
-  // A region no hint names cannot be probed; guessing one would spend
-  // creations for nothing, so the pass logs it and keeps its hints.
+  // A region no region hint names cannot be probed; guessing one would spend
+  // creations for nothing, so the pass logs it and keeps its region hints.
   test("adds no hint for a region that names none", async () => {
     world.primary = { colo: ORD, region: "MARS" };
     const report = await world.pass(scriptedClass([]));
@@ -197,11 +197,11 @@ describe("region hints", () => {
     expect(await readRegionHints(world.handle())).toEqual([]);
   });
 
-  // A primary whose region names no hint gives no hint to attempt its gap
-  // through. Attempting through the app's own would be a guess that spends
-  // the budget; the probe still runs. The record the probe begins has no
+  // A primary whose region names no region hint gives no region hint to attempt
+  // its gap through. Attempting through the app's own would be a guess that
+  // spends the budget; the probe still runs. The record the probe begins has no
   // attempt, so it does not age the gap for the attempts: they start it over
-  // once a hint can reach it (creator-gaps.test.ts).
+  // once a region hint can reach it (creator-gaps.test.ts).
   test("attempts no gap beside a primary whose region names no hint", async () => {
     await world.act();
     world.primary = { colo: DEN, region: "MARS" };

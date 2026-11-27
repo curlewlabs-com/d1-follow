@@ -94,10 +94,10 @@ export type ScriptedClass = CreatorClass & {
   releasedNames: string[];
 };
 
-// A class whose objects live in `where`. A name addressed with a hint for the
-// first time lands in the next colo of that hint's list in `byHint`, or of
-// `landings` for a hint it does not list; a name that does not answer is
-// listed in `silent`.
+// A class whose objects live in `where`. A name addressed with a region hint
+// for the first time lands in the next colo of that region hint's list in
+// `byHint`, or of `landings` for a region hint it does not list; a name that
+// does not answer is listed in `silent`.
 export function scriptedClass(
   landings: Colo[],
   byHint: Record<string, Colo[]> = {},

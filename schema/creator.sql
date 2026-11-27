@@ -182,13 +182,13 @@ CREATE TABLE IF NOT EXISTS follow_region_hint (
 ) STRICT;
 
 -- Each region hint's wait before its next round of probes (README sec."Pacing
--- the probes"), keyed by the hint. A hint with no row is probed through by
--- every class on every pass. A round whose probes all land in colos already
--- candidates doubles the wait, up to the cap; a creation that lands in a new
--- colo deletes every row in the batch that adds the colo.
+-- the probes"), keyed by the region hint. A region hint with no row is probed
+-- through by every class on every pass. A round whose probes all land in colos
+-- already candidates doubles the wait, up to the cap; a creation that lands in
+-- a new colo deletes every row in the batch that adds the colo.
 CREATE TABLE IF NOT EXISTS follow_hint_wait (
-  -- The hint as the pass hands it to the app's calls, the app's own included,
-  -- so it takes whatever form the app's configuration gives it.
+  -- The region hint as the pass hands it to the app's calls, the app's own
+  -- included, so it takes whatever form the app's configuration gives it.
   region_hint TEXT PRIMARY KEY CHECK (length(region_hint) > 0),
   -- Each time is held to the integers a pass reads exactly, as follow_gap's
   -- are, so no row can stop the pass that reads it (src/creator-hints.ts drops

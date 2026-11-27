@@ -73,9 +73,10 @@ export const ROUTE_REGISTRY_GAP_RETRY_MS = 60 * 1000;
 // that fails cannot be served here, since the slot may have run it, so without
 // this one dead slot would fail every request sent its way for as long as the
 // registry still holds it trusted. With it, each object fails what it has in
-// flight and serves apart, slow rather than down, then tries the slot again when
-// this passes, so a slot that stays dead costs a batch per object per cooldown
-// until the registry drops it. A failed request's caller retries into the window.
+// flight and serves apart, slow rather than down, then tries the slot again
+// when this passes, so a slot that stays dead costs a batch per object per
+// cooldown until the registry drops it. A failed request's caller retries into
+// the window.
 export const ROUTE_FORWARD_COOLDOWN_MS = 60 * 1000;
 
 // Whether a forward that failed at `failedAtMs` still holds this object back. A

@@ -39,9 +39,9 @@ export function primaryColoOf(meta: unknown): Colo | null {
 // (https://developers.cloudflare.com/durable-objects/reference/data-location/).
 // D1 names a result's region by the same code in upper case: `ENAM` on results
 // a primary in ORD served, and `WEUR` in the example result on the page linked
-// at the top of this file. These and the app's own hint are the only hints a
-// creator probes through, so an app can keep a name form for objects it births
-// by hand that no creation can produce.
+// at the top of this file. These and the app's own region hint are the only
+// region hints a creator probes through, so an app can keep a name form for
+// objects it births by hand that no creation can produce.
 export const D1_REGION_HINTS: readonly string[] = [
   "wnam",
   "enam",

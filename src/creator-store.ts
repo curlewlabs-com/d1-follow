@@ -258,12 +258,12 @@ export function ledgerStatement(
     );
 }
 
-// Starts a creation, intent before act. It takes the class's next name
-// number, then writes the creation's intent under the exact name `nameOf`
-// makes of it - the name format is the app's - and only then hands the name
-// back for the caller to address. A creation whose intent cannot be written
-// does not run, and its number stays taken: a number is taken once whatever
-// then happens to the name, so a name is never reused. `nameOf` must give names no other
+// Starts a creation, intent before act. It takes the class's next name number,
+// then writes the creation's intent under the exact name `nameOf` makes of it -
+// the name format is the app's - and only then hands the name back for the
+// caller to address. A creation whose intent cannot be written does not run,
+// and its number stays taken: a number is taken once whatever then happens to
+// the name, so a name is never reused. `nameOf` must give names no other
 // class's gives, since a name keys the registry and the open intents across
 // classes. The intent records the name's object id too, from `objectIdOf`,
 // because the census finds the ledger's account of an object by its id: an

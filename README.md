@@ -125,9 +125,9 @@ the object's own name, the request's hop count, and a lookup of trusted slots
 from the object's cached copy of the registry (`readSlots` against the creator's
 database; `registryReadDue` says when to read it again). A `forward` decision
 means calling that slot with a hop count of one and returning its answer, with
-its name as the hint. `hintAfter` gives the hint for a request served here.
-After a failed forward, `forwardCoolingDown` keeps the object serving locally
-for `ROUTE_FORWARD_COOLDOWN_MS`.
+its name as the routing hint. `hintAfter` gives the routing hint for a request
+served here. After a failed forward, `forwardCoolingDown` keeps the object
+serving locally for `ROUTE_FORWARD_COOLDOWN_MS`.
 
 ### Hold a singleton lane
 
@@ -265,10 +265,11 @@ it for that thing alone.
   next name, writes the creation's intent, and makes the observe call on the
   name with a region hint. It ends as a slot, a spare, or a spent name. Every
   probe and every attempt is a creation.
-- **Probe**: a creation through a region hint, made to learn where the hint
-  lands ([Pacing the probes](#pacing-the-probes) says when a class makes one).
-- **Attempt**: a creation for a gap in the primary's colo, through the hint for
-  the primary's region, beyond the class's probes
+- **Probe**: a creation through a region hint, made to learn where the region
+  hint lands ([Pacing the probes](#pacing-the-probes) says when a class makes
+  one).
+- **Attempt**: a creation for a gap in the primary's colo, through the region
+  hint for the primary's region, beyond the class's probes
   ([Pacing the attempts](#pacing-the-attempts)). A creation whose answer was
   lost is an open intent, and the bound on a class's pass is its budget. The
   release queue's `attempted_at_ms` column keeps its stored name, under
@@ -294,16 +295,24 @@ it for that thing alone.
   object or on traffic; shadow makes none.
 - **Region hint**: the `locationHint` a creation names: a region such as `enam`,
   not a colo. Without one, a Durable Object is created near the code that first
-  addresses it; with one, it is created in the hinted region, and Cloudflare
+  addresses it; with one, it is created in the region it names, and Cloudflare
   picks the colo there
   ([data location](https://developers.cloudflare.com/durable-objects/reference/data-location/)).
   [where.durableobjects.live](https://where.durableobjects.live/) creates
-  objects this way and tracks which colos each hint lands in. Creating through a
-  hint needs no code already running in the target colo.
+  objects this way and tracks which colos each region hint lands in. Creating
+  through a region hint needs no code already running in the target colo. Every
+  hint the package's API names is one, except `hintAfter`'s:
+  `CreatorClass.observe`'s `hint` and `nameOf`'s `regionHint`,
+  `CreatorConfig.regionHint`, `PrimaryPlacement.regionHint`, `D1_REGION_HINTS`,
+  and a pass's `regionHints`, `regionHintsAdded` and `regionHintsProbed`.
 - **Launch point**: code already running in a colo that can create an object
   there, such as an anchor object whose own fresh observation matches the colo.
   It is the manual fallback for a colo the region hint does not reach.
-- **Hint**: the object name an answer tells its caller to use next time.
+- **Routing hint**: the object name an answer tells its caller to use next time:
+  the slot beside the primary, which the caller caches and addresses directly.
+  `hintAfter` gives the one for a request served here, a forward answers with
+  the slot's name as one, and the standby lookup's `calledName` may be one a
+  caller cached. A region hint is never one.
 - **Lane record**: the row naming a singleton's current holder, with a sequence
   number every change compares and swaps, and a change log the same write
   appends to.
@@ -311,9 +320,9 @@ it for that thing alone.
 ## Stateless objects: route, forward once, hint
 
 The caller addresses the name in its isolate's cache, or the deployment's
-default, and sends the request with a hop count of zero. It stores any hint the
-answer carries, and drops its cached name when a call fails, so the next request
-falls back to the default.
+default, and sends the request with a hop count of zero. It stores any routing
+hint the answer carries, and drops its cached name when a call fails, so the
+next request falls back to the default.
 
 The object decides before any D1 work, so a forward can never repeat a write it
 already made:
@@ -321,10 +330,10 @@ already made:
 - **Forward**: when its observation is fresh, the primary is in another colo,
   the registry has a trusted slot of its class there, and the hop count is zero,
   it hands the request to that slot with a hop count of one and returns the
-  slot's answer, with the slot's name as the hint.
+  slot's answer, with the slot's name as the routing hint.
 - **Serve**: otherwise it serves the request. If the request's own D1 results
   put the primary in another colo that has a slot, the answer still carries the
-  hint; if that colo has none, it reports the gap.
+  routing hint; if that colo has none, it reports the gap.
 - **Never twice**: a request whose hop count is one is served where it lands,
   even by a slot that finds itself away from the primary too, so no request
   bounces between objects.
@@ -384,10 +393,10 @@ invocations that overlap never fill the same gap twice:
 
 - **Locate the primary.** It reads where the app database's primary is, from the
   meta of a read that names no table and carries no session, so the primary
-  serves it. A primary in a region none of the creator's hints names adds the
-  hint for that region, read from the result's `served_by_region`; the hint
-  stays from then on, since the primary may return there. A failed read costs
-  the pass only what it would have done for the primary's gap.
+  serves it. A primary in a region none of the creator's region hints names adds
+  the region hint for that region, read from the result's `served_by_region`;
+  the region hint stays from then on, since the primary may return there. A
+  failed read costs the pass only what it would have done for the primary's gap.
 - **Observe.** It asks each registered slot where it is, through the app's
   observe call, which only observes and never changes storage, and records the
   answer. A slot that answers from its colo stays verified. One that answers
@@ -399,32 +408,32 @@ invocations that overlap never fill the same gap twice:
   answer from its colo is older than the verified window, since a single missed
   answer is not a move.
 - **Probe.** In act mode each class makes one creation through a region hint in
-  the hint's round, and through every hint on every pass while the class has a
-  young gap ([Pacing the probes](#pacing-the-probes)), intent before act. It
-  takes the class's next name number, then writes a creation intent under the
-  exact name that number makes; a creation whose intent cannot be written does
-  not run, and its number stays taken. Then it addresses the name with the hint
-  and asks the new object where it is. An object that landed in a colo where its
-  class has no slot becomes a slot: the creator has it write its placement
-  marker, then registers it with the intent's outcome in one batch. A batch that
-  fails may have committed with its reply lost, so the object keeps its marker
-  and the pass counts it as registered until the pass ends; the next pass finds
-  it registered, or resolves its open intent. Any other object holds no storage,
-  so it ceases on its own, and the outcome records its name as spent. An intent
-  left without an outcome, by an answer lost on the way back, is resolved on a
-  later pass by observing the name. A pass that cannot resolve a class's open
-  intent makes no creation for that class, probes included, so an outage cannot
-  grow the open intents past what one pass opens, its probes and attempts; its
-  learning and refilling wait with it. The pass whose creations first fail still
-  makes the rest of them.
+  the region hint's round, and through every region hint on every pass while the
+  class has a young gap ([Pacing the probes](#pacing-the-probes)), intent before
+  act. It takes the class's next name number, then writes a creation intent
+  under the exact name that number makes; a creation whose intent cannot be
+  written does not run, and its number stays taken. Then it addresses the name
+  with the region hint and asks the new object where it is. An object that
+  landed in a colo where its class has no slot becomes a slot: the creator has
+  it write its placement marker, then registers it with the intent's outcome in
+  one batch. A batch that fails may have committed with its reply lost, so the
+  object keeps its marker and the pass counts it as registered until the pass
+  ends; the next pass finds it registered, or resolves its open intent. Any
+  other object holds no storage, so it ceases on its own, and the outcome
+  records its name as spent. An intent left without an outcome, by an answer
+  lost on the way back, is resolved on a later pass by observing the name. A
+  pass that cannot resolve a class's open intent makes no creation for that
+  class, probes included, so an outage cannot grow the open intents past what
+  one pass opens, its probes and attempts; its learning and refilling wait with
+  it. The pass whose creations first fail still makes the rest of them.
 - **Fill the gap beside the primary.** When a class that acts has no slot in the
   primary's colo, or fewer spares there than it keeps, the pass spends the rest
-  of the class's budget there in attempts, through the hint for the primary's
-  region, until the colo holds its slot and its spares. A primary whose region
-  names no hint gets none of these attempts: the probes are all that reach its
-  colo. The class's budget bounds them, and the gap's age paces them: a gap is
-  attempted on every pass while it is young, and once per cap after that
-  ([Pacing the attempts](#pacing-the-attempts)).
+  of the class's budget there in attempts, through the region hint for the
+  primary's region, until the colo holds its slot and its spares. A primary
+  whose region names no region hint gets none of these attempts: the probes are
+  all that reach its colo. The class's budget bounds them, and the gap's age
+  paces them: a gap is attempted on every pass while it is young, and once per
+  cap after that ([Pacing the attempts](#pacing-the-attempts)).
 - **Report gaps.** It reports each candidate colo with no trusted slot of a
   class, and the primary's colo while it is no candidate.
 - **Release.** A slot is released only when it is out of the registry, is no
@@ -474,21 +483,21 @@ protected names and each lane's holder.
 **Candidate colos.** The creator assumes nothing about which colos host Durable
 Objects or how many there are. Its probes are at most a fixed number a pass, and
 most land beside a slot their class has. The day one lands where no creation has
-landed before, the colo joins the candidates, every hint's wait ends, and the
-probe is its class's first slot there: Cloudflare places objects there, so the
-primary could move there. The slots registered when the creator first runs are
-landings too, so their colos are the set it starts from, in either mode. A colo
-stays a candidate once added, since the primary may come back to a colo it left;
-retiring one is an operator's decision. The ledger records the colo each
+landed before, the colo joins the candidates, every region hint's wait ends, and
+the probe is its class's first slot there: Cloudflare places objects there, so
+the primary could move there. The slots registered when the creator first runs
+are landings too, so their colos are the set it starts from, in either mode. A
+colo stays a candidate once added, since the primary may come back to a colo it
+left; retiring one is an operator's decision. The ledger records the colo each
 creation landed in, which is what a colo's share of the landings, and a colo
 none has reached in a long time, are measured from.
 
 **Names.** The creator names an object before it exists, so a name cannot say
 which colo it will land in. Each class's names are the adopting app's to choose:
 its configuration gives the creator, for each class, how the class's next number
-and the hint it is born through become a name (the store takes it as
+and the region hint it is born through become a name (the store takes it as
 `beginCreation`'s `nameOf`). The form this tool recommends is a prefix the app
-configures per class, then the hint's region, then the number, such as
+configures per class, then the region hint's region, then the number, such as
 `scheduler-primary-enam-7`: the prefix says what the object is and anything else
 the app wants a name to carry, such as which deployment's creator made it, and
 the rest says how it was born, never where it is. A name is never reused, so
@@ -505,27 +514,27 @@ nothing. So each region hint's probes are paced by what they teach, under the
 cap the attempts take too, `CreatorConfig.maxBackoffMs`, and a class with a
 young gap keeps probing on every pass.
 
-- **Rounds.** A hint with no wait is in its round: every class that acts probes
-  through it on that pass. A round with at least one usable answer, a probe that
-  answered with the colo it landed in, and every such answer from a colo that
-  was already a candidate, doubles the hint's wait: two passes first, so a
-  single pass is skipped, then twice the last wait, up to the cap. A round with
-  no usable answer leaves the wait as it was. A probe whose answer was lost, or
-  that answered with no colo, counts for nothing in its round, whatever a later
-  pass finds.
+- **Rounds.** A region hint with no wait is in its round: every class that acts
+  probes through it on that pass. A round with at least one usable answer, a
+  probe that answered with the colo it landed in, and every such answer from a
+  colo that was already a candidate, doubles the region hint's wait: two passes
+  first, so a single pass is skipped, then twice the last wait, up to the cap. A
+  round with no usable answer leaves the wait as it was. A probe whose answer
+  was lost, or that answered with no colo, counts for nothing in its round,
+  whatever a later pass finds.
 - **A new colo ends every wait.** Any creation that lands in a colo that was no
   candidate, a probe, an attempt or one a later pass resolves, deletes every
-  hint's wait in the batch that adds the colo, and the pass that added it writes
-  no wait afterwards; its own rounds stay as they began, so every class in it is
-  paced alike, and the next pass's rounds are open to all of them. A hint just
-  added has no wait, so its first pass is a round.
+  region hint's wait in the batch that adds the colo, and the pass that added it
+  writes no wait afterwards; its own rounds stay as they began, so every class
+  in it is paced alike, and the next pass's rounds are open to all of them. A
+  region hint just added has no wait, so its first pass is a round.
 - **A young gap keeps its class probing.** A probe is a creation for every gap
   its class has, so the pass that makes the first creation for a gap begins its
   record ([Pacing the attempts](#pacing-the-attempts)). While the gap is younger
-  than the cap, its class probes through every hint on every pass, whatever
-  their waits. Those probes are no round and move no wait, though one that lands
-  in a new colo still ends every wait. Once the gap is old, its class probes
-  only in the hints' rounds, as a class with no gap does.
+  than the cap, its class probes through every region hint on every pass,
+  whatever their waits. Those probes are no round and move no wait, though one
+  that lands in a new colo still ends every wait. Once the gap is old, its class
+  probes only in the region hints' rounds, as a class with no gap does.
 - **Thresholds, not timers.** A wait ends on the first pass that begins at or
   after it, less half a pass, as the attempts' thresholds do. The time between
   two rounds is a whole number of passes, can run up to a pass past the cap, and
@@ -538,30 +547,30 @@ young gap keeps probing on every pass.
   before the newest candidate colo joined: the round that set it did not know of
   the colo, as when a pass with every class in shadow, or an older build, added
   it and ended no wait. A pass in which a class acts also deletes the wait of a
-  hint the creator no longer probes through, such as an app hint its
-  configuration has since changed, so the hint's first round is open if it comes
-  back.
+  region hint the creator no longer probes through, such as the app's own region
+  hint its configuration has since changed, so the region hint's first round is
+  open if it comes back.
 - **Fenced by the lease.** Each write of a wait, and the batch that adds a colo
   and deletes the waits, names the pass lease in its own statements, so a pass
   that stalled and lost its lease cannot put back a wait the pass holding it
   deleted.
-- **Shadow** makes no probe and writes no wait, and logs the hints it would
-  probe through. A pass with every class in shadow still adds a registered
+- **Shadow** makes no probe and writes no wait, and logs the region hints it
+  would probe through. A pass with every class in shadow still adds a registered
   slot's colo to the candidates, so the colo is not lost if the slot then
   leaves, but ends no wait, and reports that as a failure while a wait stands;
   the first pass in which a class acts drops each such wait. A pass's report
-  names the hints a class that acts probed through (`regionHintsProbed`), beside
-  every hint the creator holds (`regionHints`).
+  names the region hints a class that acts probed through (`regionHintsProbed`),
+  beside every region hint the creator holds (`regionHints`).
 
-What the cap bounds is the cost of a steady day: a hint whose rounds teach
-nothing is probed once per class per cap, where it was probed once per class per
-pass. It does not bound how long learning a new colo takes. As an estimate, with
-independent landings, a one-day cap and two classes: a colo taking a fifth of a
-hint's landings is learned within a day about one time in three, within three
-days about three times in four, and within a week about 19 times in 20, where a
-probe on every pass learned it within hours. A primary that moves into a colo no
-creation has reached does not wait on that: its colo is a gap from the pass that
-sees it, and the gap is young.
+What the cap bounds is the cost of a steady day: a region hint whose rounds
+teach nothing is probed once per class per cap, where it was probed once per
+class per pass. It does not bound how long learning a new colo takes. As an
+estimate, with independent landings, a one-day cap and two classes: a colo
+taking a fifth of a region hint's landings is learned within a day about one
+time in three, within three days about three times in four, and within a week
+about 19 times in 20, where a probe on every pass learned it within hours. A
+primary that moves into a colo no creation has reached does not wait on that:
+its colo is a gap from the pass that sees it, and the gap is young.
 
 That is the trade, and one cap carries both sides of it: the longer the cap, the
 cheaper a steady day and the slower a new colo is learned, and the longer a
@@ -574,10 +583,10 @@ one cap, `CreatorConfig.maxBackoffMs`. A gap is young for the cap from the pass
 that made the first creation for it, its class's probe or an attempt at it, and
 is attempted on every pass while it is young. After that it is attempted when
 the cap has passed since its last attempt. A fresh gap gets the full attempt
-rate while a move most needs it filled, and a colo the hint seldom reaches costs
-one round of attempts per cap once its first cap has passed. At an hourly pass
-and a one-day cap, a gap no attempt fills gets about 24 rounds in its first day
-and one a day after.
+rate while a move most needs it filled, and a colo the region hint seldom
+reaches costs one round of attempts per cap once its first cap has passed. At an
+hourly pass and a one-day cap, a gap no attempt fills gets about 24 rounds in
+its first day and one a day after.
 
 - **The record.** The pass that makes a gap's first creation records when it
   began, and each pass that attempts it records that attempt, each in the batch
@@ -588,9 +597,9 @@ and one a day after.
   with an open intent, makes no creation, and its gap ages all the same.
 - **Young again.** A record no attempt has followed since it began has paced no
   attempt: a probe began it while the primary was elsewhere, or while the
-  primary's region named no hint. The first pass that can attempt the gap starts
-  the record over, and the gap is young again from then, for its class's probes
-  as for its attempts.
+  primary's region named no region hint. The first pass that can attempt the gap
+  starts the record over, and the gap is young again from then, for its class's
+  probes as for its attempts.
 - **Its end.** A pass deletes a gap's record when it sees the gap filled, in the
   batch that registers the slot, or the last spare, that fills it, or when it
   sees that the class no longer has it: a colo that is neither a candidate nor
@@ -802,14 +811,14 @@ The tool's state is split by who reads it on a hot path:
   appends to the change log in the batch that swaps the record.
 - **The creator's database: the registry, its spares, the ledger, the modes, and
   the creator's own working state** (the candidate colos, the region hints it
-  added, each hint's wait before its next round of probes, the name counter, the
-  open creation intents, the objects waiting for release, the record of each gap
-  a pass has created for, and the pass lease). An overdue accept can trigger a
-  standby lookup. A stateless object reads the registry and its mode in the
-  background, cached, at most once every ten minutes. A lane reads them only
-  when its run reaches the threshold. The creator and the audit read them on
-  their own schedules. The app binds the creator's database for those reads. Its
-  mutation receivers enforce the
+  added, each region hint's wait before its next round of probes, the name
+  counter, the open creation intents, the objects waiting for release, the
+  record of each gap a pass has created for, and the pass lease). An overdue
+  accept can trigger a standby lookup. A stateless object reads the registry and
+  its mode in the background, cached, at most once every ten minutes. A lane
+  reads them only when its run reaches the threshold. The creator and the audit
+  read them on their own schedules. The app binds the creator's database for
+  those reads. Its mutation receivers enforce the
   [placement guard](#guard-placement-and-release).
 
 The creator copies each lane change from the change log into the ledger on its
@@ -827,8 +836,8 @@ to its objects. Forwarding and a lane's handoffs move traffic, so each has its
 own, and an app can keep slots before it lets anything move.
 
 **What the mode gates:** every call that acts on an object or on traffic - a
-creation, a placement, a mark in place, a release, a forward, a hint, a handoff.
-Act makes them. Shadow makes none.
+creation, a placement, a mark in place, a release, a forward, a routing hint, a
+handoff. Act makes them. Shadow makes none.
 
 The creator applies a class's mode itself. In shadow a pass logs each creation,
 resolution and release it skips as `shadow - would ...`, and its report names
@@ -841,8 +850,8 @@ acts.
 
 The app applies the forwarding and lane modes. `routeRequest`, `hintAfter` and
 `handoffColo` take no mode, so the app reads the modes (`readModes`) and makes
-no forward, hint or handoff while the subject is in shadow. Forwarding takes a
-lane code of its own, under the subject kind `lane`.
+no forward, routing hint or handoff while the subject is in shadow. Forwarding
+takes a lane code of its own, under the subject kind `lane`.
 
 **What runs in either mode:** everything that keeps the creator's database
 current. A pass stamps each slot and spare that answers; takes out of its table
@@ -915,11 +924,11 @@ schema; the lane-record schema the app applies to its own database; the
 observers; and reference implementations of an anchor and of the placement calls
 a slot needs.
 
-The app supplies its own RPCs and envelopes, which carry the hop count, the hint
-and the redirect; the call that forwards a request to a slot; the observe and
-placement calls the creator makes into its objects; the creator Worker's
-configuration (which classes, which region hint it starts from, and how each
-class names its objects) and its deploy; the launch points for the manual
+The app supplies its own RPCs and envelopes, which carry the hop count, the
+routing hint and the redirect; the call that forwards a request to a slot; the
+observe and placement calls the creator makes into its objects; the creator
+Worker's configuration (which classes, which region hint it starts from, and how
+each class names its objects) and its deploy; the launch points for the manual
 fallback; and its D1 handle. The test for anything added here is whether it
 stays useful with the app swapped for another.
 
@@ -928,11 +937,12 @@ stays useful with the app swapped for another.
 - Choose the region hint for your primary's region. The creator learns the colos
   from where its creations land, starting from the colos of any slots already
   registered; [where.durableobjects.live](https://where.durableobjects.live/)
-  tracks which colos each hint lands in, which its probes should rediscover.
+  tracks which colos each region hint lands in, which its probes should
+  rediscover.
 - Deploy the creator beside the app in each environment, in shadow. Once its log
   shows the slots it would create, set it to act.
-- A colo the hint never reaches is a gap to fill by hand, through a launch point
-  there.
+- A colo the region hint never reaches is a gap to fill by hand, through a
+  launch point there.
 - **After a Time Travel restore of the creator's database**, the registry, the
   spares, the modes, the lease and each class's name counter are all rewound.
   Keep the creator from acting for the whole recovery (stop its cron, since a
@@ -961,14 +971,14 @@ its request and observation time.
   was already answering when ATL was first observed. The cause of the
   storage-startup error remained unknown.
 - **After the ATL observation**, the ORD object forwarded successfully to an ATL
-  slot. A later request used a cached hint to address an ATL slot directly and
-  ran beside the primary. The lane changed holders at 00:40 and ran its first
-  ATL tick at 00:41. The tick establishes where the lane ran. Its primary colo
-  is unknown in this example. Check the forwarding outcome, then compare the
-  receiving object's execution colo with every distinct primary colo from its
-  application-database results on that request. Apply the same check to direct
-  requests and lane ticks, and record any mismatches. Mark placement unknown if
-  the execution colo or usable primary evidence is missing.
+  slot. A later request used a cached routing hint to address an ATL slot
+  directly and ran beside the primary. The lane changed holders at 00:40 and ran
+  its first ATL tick at 00:41. The tick establishes where the lane ran. Its
+  primary colo is unknown in this example. Check the forwarding outcome, then
+  compare the receiving object's execution colo with every distinct primary colo
+  from its application-database results on that request. Apply the same check to
+  direct requests and lane ticks, and record any mismatches. Mark placement
+  unknown if the execution colo or usable primary evidence is missing.
 
 To decide whether a standby would help, check the caller's record of an accept,
 a missed accept deadline, or an explicit refusal. Trace any standby lookup and

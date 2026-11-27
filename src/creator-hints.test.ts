@@ -1,4 +1,4 @@
-// How the pass paces its probes through each region hint: in the hint's
+// How the pass paces its probes through each region hint: in the region hint's
 // rounds, whose wait doubles while they teach nothing; on every pass while the
 // class has a young gap; and every wait ended by a creation that lands in a
 // new colo. In the world creator-test-harness.ts sets up, with hourly passes
@@ -30,7 +30,7 @@ let world: CreatorWorld;
 let cls: ScriptedClass;
 
 // The class keeps its one slot in ORD, where the primary is and where every
-// probe lands, so it has no gap and probes only in the hints' rounds.
+// probe lands, so it has no gap and probes only in the region hints' rounds.
 beforeEach(async () => {
   world = await CreatorWorld.open();
   await world.act();
@@ -118,9 +118,9 @@ async function worker(
 }
 
 describe("rounds", () => {
-  // A hint whose probes keep landing where the creator already has slots
+  // A region hint whose probes keep landing where the creator already has slots
   // waits longer each round, from a single skipped pass up to the cap, so a
-  // steady day costs about one round per hint.
+  // steady day costs about one round per region hint.
   test("doubles a hint's wait each round that taught nothing, up to the cap", async () => {
     const rounds: number[] = [];
     for (let hour = 0; hour <= 80; hour++) {
@@ -133,9 +133,9 @@ describe("rounds", () => {
     );
   });
 
-  // Between rounds the pass probes through nothing, but its report still
-  // lists the hints the creator holds, and its log says when the next round
-  // is due.
+  // Between rounds the pass probes through nothing, but its report still lists
+  // the region hints the creator holds, and its log says when the next round is
+  // due.
   test("probes through no waiting hint for a class with no young gap", async () => {
     await at(0);
     const waiting = await at(1);
@@ -215,9 +215,10 @@ describe("rounds", () => {
   });
 
   // The risk this guards: a colo learned partway through a pass opening the
-  // waiting hints for the classes after it but not those before, so classes
-  // are paced unalike in one pass. Which hints are in their round is read
-  // once; the learned colo still deletes every wait for the next pass.
+  // waiting region hints for the classes after it but not those before, so
+  // classes are paced unalike in one pass. Which region hints are in their
+  // round is read once; the learned colo still deletes every wait for the next
+  // pass.
   test("keeps the pass's rounds as they began when a class learns a colo", async () => {
     seedHint("weur");
     seedWait(wait("weur", 4, 3));
@@ -248,8 +249,9 @@ describe("rounds", () => {
     expect(waiting.wouldCreate).toEqual([]);
   });
 
-  // The app's own hint is whatever its configuration says, and the pass hands
-  // it to the app's calls as it is, so its wait is kept under that same key.
+  // The app's own region hint is whatever its configuration says, and the pass
+  // hands it to the app's calls as it is, so its wait is kept under that same
+  // key.
   test("keeps the wait of an app hint in the form the app gives it", async () => {
     world.clock = T0_MS;
     const report = await world.pass(cls, { regionHint: "ENAM", laneCodes: [] });
@@ -362,10 +364,10 @@ describe("rounds", () => {
     expect(await waits()).toEqual([wait("enam", 2, 3)]);
   });
 
-  // The risk this guards: a wait of a hint the creator no longer probes
-  // through, such as an app hint the configuration has since changed,
-  // standing until that hint comes back and then holding back its first
-  // round. A pass in which a class acts deletes it.
+  // The risk this guards: a wait of a region hint the creator no longer probes
+  // through, such as the app's own region hint the configuration has since
+  // changed, standing until that region hint comes back and then holding back
+  // its first round. A pass in which a class acts deletes it.
   test("deletes the wait of a hint the creator no longer holds", async () => {
     seedWait(wait("wnam", 4, 3));
     await at(0);
@@ -441,8 +443,8 @@ describe("rounds", () => {
     );
   });
 
-  // A hint the primary's region has just named has no wait, so its first
-  // pass is a round, whatever the other hints' waits.
+  // A region hint the primary's region has just named has no wait, so its first
+  // pass is a round, whatever the other region hints' waits.
   test("probes through a hint just added on its first pass", async () => {
     seedWait(wait("enam", 4, 3));
     world.candidate(AMS, T0_MS - 48 * HOUR_MS);
@@ -578,9 +580,9 @@ describe("a new colo", () => {
     seedHint("weur");
   });
 
-  // Somewhere new says the hints have more to teach, so a probe landing in a
-  // colo no creation had reached ends every hint's wait, and the pass that
-  // learned it writes none, though its other rounds taught nothing.
+  // Somewhere new says the region hints have more to teach, so a probe landing
+  // in a colo no creation had reached ends every region hint's wait, and the
+  // pass that learned it writes none, though its other rounds taught nothing.
   test("from a probe ends every hint's wait", async () => {
     seedWait(wait("enam", 4, 0));
     seedWait(wait("weur", 2, 0));
@@ -632,7 +634,7 @@ describe("a new colo", () => {
   });
 
   // The risk this guards: a pass that stops between adding the colo and
-  // deleting the waits, leaving the hints waiting after a probe found
+  // deleting the waits, leaving the region hints waiting after a probe found
   // somewhere new. Both are one batch, so a pass that loses its lease right
   // after learning leaves no wait standing.
   test("leaves no wait standing when the pass stops right after learning it", async () => {
@@ -755,9 +757,9 @@ describe("fenced by the lease", () => {
 });
 
 describe("a young gap", () => {
-  // A gap keeps its class probing through every hint on every pass for its
-  // first day, whatever the hints' waits. Those probes are no round: they
-  // leave the wait as it was.
+  // A gap keeps its class probing through every region hint on every pass for
+  // its first day, whatever the region hints' waits. Those probes are no round:
+  // they leave the wait as it was.
   test("probes through a waiting hint without moving its wait", async () => {
     seedWait(wait("enam", 4, 3));
     world.primary = { colo: MIA, region: "ENAM" };
@@ -780,7 +782,7 @@ describe("a young gap", () => {
   });
 
   // A gap the probes have not filled in a day is old, and its class probes
-  // only in the hints' rounds, as one with no gap does.
+  // only in the region hints' rounds, as one with no gap does.
   test("probes only in the hint's round once old", async () => {
     world.primary = { colo: MIA, region: "MARS" };
     const probedAt = async (hours: number): Promise<readonly string[]> => {

@@ -119,7 +119,8 @@ test.each(["spare", "promoted"] as const)(
       ).toBeNull();
     }
     // The creator can finish unregistering after the lookup using a timestamp
-    // it took earlier. A clock correction can even put that before verification.
+    // it took earlier. A clock correction can even put that before
+    // verification.
     if (kind === "promoted") {
       await promoteSpare(db, name, { opId: "promote", atMs: now });
       expect(

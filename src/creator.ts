@@ -1,17 +1,17 @@
 // The creator's pass (README sec."The creator: making and keeping slots"): one
 // run of the loop that keeps a trusted object of each class in each candidate
 // colo. It reads where the app's primary is, observes the registered slots,
-// resolves open intents, probes through each region hint
-// as the hint's wait and the class's gaps pace it, fills a gap beside the
-// primary, releases what the release rule allows, copies the app's lane
-// changes into the ledger, and reports the gaps.
+// resolves open intents, probes through each region hint as the region hint's
+// wait and the class's gaps pace it, fills a gap beside the primary, releases
+// what the release rule allows, copies the app's lane changes into the ledger,
+// and reports the gaps.
 //
 // The app supplies each class's calls and names and the databases; this owns
 // the decisions and their records. Observing and recording run in either mode,
-// except the pacing's state: a pass with every class in shadow that adds
-// a candidate colo ends no hint's wait, and reports that as a failure while a
-// wait stands. Creating and releasing objects run only in act mode, and observe
-// mode logs what they would do.
+// except the pacing's state: a pass with every class in shadow that adds a
+// candidate colo ends no region hint's wait, and reports that as a failure
+// while a wait stands. Creating and releasing objects run only in act mode, and
+// observe mode logs what they would do.
 import { readLaneChangesAfter, readLaneHolders } from "./app-lane-reads";
 import type { Colo } from "./colo";
 import { readNewestCandidateAtMs } from "./candidate-store";
@@ -82,8 +82,8 @@ export interface CreatorClass {
   // colo (README sec."Spare slots in a table of their own").
   readonly spares: number;
   // The app's observe call on a name, which never changes the object. With a
-  // hint, a name that does not exist yet is born through it. Resolves what the
-  // object answered; rejects when the call itself failed.
+  // region hint, a name that does not exist yet is born through it. Resolves
+  // what the object answered; rejects when the call itself failed.
   readonly observe: (
     name: string,
     hint: string | null,
@@ -131,8 +131,8 @@ export interface ObserveResult {
 export interface CreatorConfig {
   readonly classes: readonly CreatorClass[];
   // The app's own region hint, which the pass probes through in its rounds. A
-  // hint for each region the app's primary is later seen in joins it, and
-  // stays.
+  // region hint for each region the app's primary is later seen in joins it,
+  // and stays.
   readonly regionHint: string;
   // How many names each class's pass takes on beyond its probes, shared
   // between resolving open intents and attempts at a gap in the primary's
@@ -142,9 +142,9 @@ export interface CreatorConfig {
   readonly passIntervalMs: number;
   // The cap on the creator's pacing (README sec."Pacing the probes" and
   // sec."Pacing the attempts"): how long a gap keeps its class probing through
-  // every hint, and its attempts in the primary's colo running, on every pass
-  // from its first creation; how far apart an old gap's attempts are; and the
-  // longest wait between a hint's rounds of probes.
+  // every region hint, and its attempts in the primary's colo running, on every
+  // pass from its first creation; how far apart an old gap's attempts are; and
+  // the longest wait between a region hint's rounds of probes.
   readonly maxBackoffMs: number;
   // A slot or a spare stays registered while its last verification is younger
   // than this; one that cannot answer for longer leaves its table.
@@ -191,7 +191,7 @@ export interface CreatorPassReport {
   // Each is probed through in its rounds, so a pass may probe through fewer of
   // them (regionHintsProbed).
   readonly regionHints: readonly string[];
-  // Hints this pass added because the primary was seen in their region.
+  // Region hints this pass added because the primary was seen in their region.
   readonly regionHintsAdded: readonly string[];
   // The region hints a class that acts probed through this pass, in
   // regionHints' order; what shadow would probe through is in its log.
@@ -269,8 +269,8 @@ function message(error: unknown): string {
 // registered slot acts on nothing, so the lease is not renewed around it: the
 // stamp an answer leads to never moves a slot's verification back, and taking a
 // slot out of the registry renews the lease first and goes ahead only while the
-// slot carries the verification the pass read. A call slower than the lease would
-// otherwise still land while the next pass runs, so each call that acts
+// slot carries the verification the pass read. A call slower than the lease
+// would otherwise still land while the next pass runs, so each call that acts
 // carries a deadline inside the lease, which the object refuses once past
 // (CreatorClass.place); what a refused or unanswered call began stays open in
 // the ledger, for the pass holding the lease to resolve.
@@ -801,16 +801,16 @@ async function runLeasedPass(
     }
   }
 
-  // Probe through each region hint in its round, and through every hint while
-  // the class has a young gap (creator-hints.ts, creator-gaps.ts): a probe
-  // that lands where the class has no slot becomes its slot there, and one
-  // landing in a new colo is how the colo is learned. Most land beside a slot
-  // the class has and are spent. A class with an open intent this pass
+  // Probe through each region hint in its round, and through every region hint
+  // while the class has a young gap (creator-hints.ts, creator-gaps.ts): a
+  // probe that lands where the class has no slot becomes its slot there, and
+  // one landing in a new colo is how the colo is learned. Most land beside a
+  // slot the class has and are spent. A class with an open intent this pass
   // could not resolve makes no creation, probes included, so an outage cannot
   // grow the open intents past one pass's worth; a pass's own failures do not
   // stop its remaining creations. A gap in the primary's colo also gets the
-  // attempts left in the class's budget, through the hint for the primary's
-  // region when the primary names one, as its record paces them.
+  // attempts left in the class's budget, through the region hint for the
+  // primary's region when the primary names one, as its record paces them.
   const clock = {
     passStartMs,
     capMs: config.maxBackoffMs,
@@ -833,12 +833,12 @@ async function runLeasedPass(
       );
     }
   }
-  // Which hints are in their round is read once, as the probes begin, so
+  // Which region hints are in their round is read once, as the probes begin, so
   // every class this pass is paced alike. A colo learned during the pass
   // deletes every wait, so the next pass's rounds open for all of them.
   const inRound = (hint: string): boolean =>
     hintPacing.get(hint)?.round ?? true;
-  // Each hint a probe through it gave a usable answer: a colo, with its
+  // Each region hint a probe through it gave a usable answer: a colo, with its
   // outcome recorded. A probe left open, or one that answered with no colo,
   // counts for nothing. An answer from a colo that was no candidate added the
   // colo, which ends every wait (candidates.addedAny).
@@ -887,13 +887,13 @@ async function runLeasedPass(
         }),
       };
     };
-    // Only a hint the primary's own region names is attempted through: a
+    // Only a region hint the primary's own region names is attempted through: a
     // region that names none would leave the attempts a guess, spending them
-    // for nothing, and begin a record that ages the gap before the right hint
-    // could reach it.
+    // for nothing, and begin a record that ages the gap before the right region
+    // hint could reach it.
     const primaryHint = primary?.regionHint ?? null;
     // When a waiting gap is next attempted, read when logged, so a gap a
-    // probe has just filled, or one no hint can reach, names no time.
+    // probe has just filled, or one no region hint can reach, names no time.
     const waitNote = (): string | null => {
       const paced = paceNow();
       return paced !== null &&
@@ -902,9 +902,9 @@ async function runLeasedPass(
         ? `the gap in ${paced.colo} is next attempted by a pass from ${new Date(paced.pacing.dueAtMs).toISOString()}`
         : null;
     };
-    // Whether the class has a gap that keeps it probing through every hint
-    // whatever their waits: one no pass has created for, one whose record is
-    // of another kind or cannot be trusted, a young one, or one in the
+    // Whether the class has a gap that keeps it probing through every region
+    // hint whatever their waits: one no pass has created for, one whose record
+    // is of another kind or cannot be trusted, a young one, or one in the
     // primary's colo whose record this pass's attempts will start over, since
     // it is young again from the first pass that can attempt it.
     const youngGap = (): boolean =>
@@ -1099,13 +1099,13 @@ async function runLeasedPass(
   }
 
   // A round with a usable answer, every one from a colo already a candidate,
-  // doubles its hint's wait; a round with none leaves the wait as it was.
-  // Probes through a hint outside its round were made only for a young gap, and
-  // are no round. An invalid wait is dropped by any pass in
+  // doubles its region hint's wait; a round with none leaves the wait as it
+  // was. Probes through a region hint outside its round were made only for a
+  // young gap, and are no round. An invalid wait is dropped by any pass in
   // which a class acts, whether or not one could probe; a pass with every class
-  // in shadow writes none. A pass that added a colo deleted every wait in
-  // the batch that added it, and writes none. Each write is guarded on the
-  // lease, so a pass that lost it cannot put back a wait the next pass deleted.
+  // in shadow writes none. A pass that added a colo deleted every wait in the
+  // batch that added it, and writes none. Each write is guarded on the lease,
+  // so a pass that lost it cannot put back a wait the next pass deleted.
   const anyActs = config.classes.some(
     (c) => modes.modeOf("class", c.code) === "act",
   );
@@ -1126,10 +1126,10 @@ async function runLeasedPass(
       log(`[follow] region hint ${hint}'s wait is invalid - deleted`);
     }
   }
-  // A wait of a hint the creator no longer holds, such as an app hint its
-  // configuration has since changed, would stand untouched until the hint
-  // came back, and then hold back that hint's first round. Any pass in which
-  // a class acts deletes it.
+  // A wait of a region hint the creator no longer holds, such as the app's own
+  // region hint its configuration has since changed, would stand untouched
+  // until the region hint came back, and then hold back that region hint's
+  // first round. Any pass in which a class acts deletes it.
   for (const hint of anyActs && !candidates.addedAny ? waits.keys() : []) {
     if (hintPacing.has(hint)) continue;
     if (!(await deleteHintWait(db, hint, fence.holder))) throw new LeaseLost();
