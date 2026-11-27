@@ -116,8 +116,8 @@ describe("a slot that answers from another colo", () => {
     expect(report.unregistered.map((s) => s.name)).toEqual(["scheduler-moved"]);
   });
 
-  // Marking writes to the object, which a class in observe mode never does.
-  test("is taken out without a mark in observe mode", async () => {
+  // Marking writes to the object, which a class in shadow never does.
+  test("is taken out without a mark in shadow", async () => {
     const observed = await CreatorWorld.open();
     await observed.seed("scheduler-moved", ORD, T0_MS - HOUR_MS);
     observed.candidate(IAD, T0_MS - HOUR_MS);

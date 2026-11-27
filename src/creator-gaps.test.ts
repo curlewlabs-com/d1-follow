@@ -153,9 +153,9 @@ describe("pacing", () => {
     );
   });
 
-  // Observe mode and an attempt left open each stop a class creating, but the
+  // Shadow and an attempt left open each stop a class creating, but the
   // gap's age is wall time from its first creation, so a class that comes back
-  // after the cap finds the gap old. Observe mode writes none of the records
+  // after the cap finds the gap old. Shadow writes none of the records
   // and logs what is due.
   test("lets a gap age while its class can create nothing", async () => {
     expect(attempted(await at(0))).toBe(ATTEMPTS);
@@ -163,7 +163,7 @@ describe("pacing", () => {
       await setMode(world.handle(), {
         kind: "class",
         code: SCHEDULER,
-        mode: "observe",
+        mode: "shadow",
         opId: `dry-${hours}`,
         atMs: T0_MS + hours * HOUR_MS,
       });
@@ -172,7 +172,7 @@ describe("pacing", () => {
     const observed = await observing(12);
     expect(creations(observed)).toBe(0);
     expect(world.lines).toContain(
-      "[follow] scheduler observe - would probe through enam and attempt the gap in MIA",
+      "[follow] scheduler shadow - would probe through enam and attempt the gap in MIA",
     );
     expect(await gaps()).toEqual([gap(MIA, 0, 0)]);
 
@@ -183,7 +183,7 @@ describe("pacing", () => {
 
     await observing(27);
     expect(world.lines).toContain(
-      `[follow] scheduler observe - would probe through enam; the gap in MIA is next attempted by a pass from ${new Date(T0_MS + 48.5 * HOUR_MS).toISOString()}`,
+      `[follow] scheduler shadow - would probe through enam; the gap in MIA is next attempted by a pass from ${new Date(T0_MS + 48.5 * HOUR_MS).toISOString()}`,
     );
     expect(await gaps()).toEqual([gap(MIA, 0, 25)]);
   });
@@ -203,7 +203,7 @@ describe("pacing", () => {
     await setMode(world.handle(), {
       kind: "class",
       code: SCHEDULER,
-      mode: "observe",
+      mode: "shadow",
       opId: "dry",
       atMs: T0_MS + 26 * HOUR_MS,
     });
