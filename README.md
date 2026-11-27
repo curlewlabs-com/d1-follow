@@ -399,7 +399,7 @@ invocations that overlap never fill the same gap twice:
   failed read costs the pass only what it would have done for the primary's gap.
 - **Observe.** It asks each registered slot where it is, through the app's
   observe call, which only observes and never changes storage, and records the
-  answer. A slot that answers from its colo stays verified. One that answers
+  answer. A slot that answers from its colo is verified again. One that answers
   from another colo is kept there, in act mode, when that colo is a candidate
   where its class has no slot: the app's mark-in-place call has it mark itself
   where it is, and its registry row moves, recorded as out of the old colo and

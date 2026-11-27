@@ -9,9 +9,10 @@
 -- creates only what is missing (README sec."Schema changes").
 
 -- The registry: at most one slot per class and colo, and when it last answered
--- from its colo. A slot is verified while that answer is less than two hours old.
--- A name identifies one object across every class the creator keeps, so each
--- class names its objects with a prefix no other class uses.
+-- from its colo. A slot is trusted while that answer is younger than the
+-- verified window, which the app configures. A name identifies one object
+-- across every class the creator keeps, so each class names its objects with a
+-- prefix no other class uses.
 CREATE TABLE IF NOT EXISTS follow_slot (
   class_code INTEGER NOT NULL CHECK (class_code > 0),
   colo TEXT NOT NULL CHECK (colo GLOB '[A-Z][A-Z][A-Z]'),
