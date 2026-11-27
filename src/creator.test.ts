@@ -99,7 +99,7 @@ describe("the pass lease", () => {
     };
     const report = await world.pass(overtaken);
     expect(report.leaseLost).toBe(true);
-    // The call that outlasted the lease records nothing; its attempt stays open
+    // The call that outlasted the lease records nothing; its intent stays open
     // for whichever pass holds the lease next.
     expect(report.spent).toEqual([]);
     expect(cls.where.size).toBe(1);
@@ -128,7 +128,7 @@ describe("the pass lease", () => {
         throw new Error("observe timed out");
       },
     };
-    const report = await world.pass(overtaken, { attemptsPerClassPerPass: 1 });
+    const report = await world.pass(overtaken, { budgetPerClassPerPass: 1 });
     expect(report.leaseLost).toBe(true);
     expect(report.failures).toEqual([]);
     expect(await readGaps(world.handle())).toEqual([]);
@@ -162,7 +162,7 @@ describe("the pass lease", () => {
   // A placement that outlasts the lease leaves an object holding its marker
   // that no pass has recorded. Emptying it after the lease went could undo the
   // pass now holding it, so the object is left to that pass, which resolves
-  // the open attempt.
+  // the open intent.
   test("leaves an object it placed after losing the lease", async () => {
     await world.act();
     const cls = scriptedClass([ORD, ORD]);
@@ -279,7 +279,7 @@ describe("the pass lease", () => {
         throw new Error("placement timed out");
       },
     };
-    const report = await world.pass(timedOut, { attemptsPerClassPerPass: 1 });
+    const report = await world.pass(timedOut, { budgetPerClassPerPass: 1 });
     expect(report.failures.length).toBeGreaterThan(0);
     expect(
       await claimPass(world.handle(), {
@@ -299,9 +299,9 @@ describe("the pass lease", () => {
 
   // The other side of the fence: an object that finds the deadline passed
   // refuses, and the pass treats the refusal as any failed placement - its
-  // attempt stays open for the pass that holds the lease to resolve, and
+  // intent stays open for the pass that holds the lease to resolve, and
   // nothing is registered.
-  test("a placement refused past its deadline leaves its attempt open", async () => {
+  test("a placement refused past its deadline leaves its intent open", async () => {
     await world.act();
     const cls = scriptedClass([ORD]);
     const late: CreatorClass = {
@@ -312,7 +312,7 @@ describe("the pass lease", () => {
         await cls.place(name, colo, deadlineMs);
       },
     };
-    const report = await world.pass(late, { attemptsPerClassPerPass: 1 });
+    const report = await world.pass(late, { budgetPerClassPerPass: 1 });
     expect(report.created).toEqual([]);
     expect(cls.placed).toEqual([]);
     expect(await readSlots(world.handle())).toEqual([]);

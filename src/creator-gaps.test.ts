@@ -51,7 +51,7 @@ async function at(
   of: ScriptedClass = cls,
 ): Promise<CreatorPassReport> {
   world.clock = T0_MS + hours * HOUR_MS;
-  return await world.pass(of, { attemptsPerClassPerPass: ATTEMPTS });
+  return await world.pass(of, { budgetPerClassPerPass: ATTEMPTS });
 }
 
 const gap = (
@@ -495,7 +495,7 @@ describe("the gap's record", () => {
     withSpares.where.set("scheduler-test-enam-9", ORD);
     world.clock = T0_MS + HOUR_MS;
     const report = await world.pass(withSpares, {
-      attemptsPerClassPerPass: 1,
+      budgetPerClassPerPass: 1,
       laneCodes: [],
     });
     expect(report.created.map((o) => o.name)).toEqual([
@@ -515,7 +515,7 @@ describe("the gap's record", () => {
     world.clock = T0_MS + HOUR_MS;
     const report = await world.pass(
       cls,
-      { attemptsPerClassPerPass: ATTEMPTS, laneCodes: [] },
+      { budgetPerClassPerPass: ATTEMPTS, laneCodes: [] },
       (query) => {
         if (
           !stolen &&
@@ -551,7 +551,7 @@ describe("the gap's record", () => {
     };
     world.clock = T0_MS + HOUR_MS;
     const report = await world.pass(cls, {
-      attemptsPerClassPerPass: ATTEMPTS,
+      budgetPerClassPerPass: ATTEMPTS,
       laneCodes: [],
     });
     expect(report.created.map((o) => o.colo)).toEqual([MIA]);

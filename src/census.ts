@@ -49,7 +49,7 @@ export interface CensusReport {
   readonly unnamed: readonly CensusObject[];
   // Objects holding data that nothing else accounts for - no slot, no pending
   // release, no name the app keeps alive - and whose latest ledger record is an
-  // intent with no outcome after it: an attempt whose answer was lost, or one
+  // intent with no outcome after it: a creation whose answer was lost, or one
   // the object refused. The intent says someone tried, not that the object is
   // theirs, so it accounts for nothing. An object one of those accounts for is
   // counted there, whatever its latest record.

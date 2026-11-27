@@ -7,7 +7,7 @@ import { integerField, stringField, type SqlDatabase } from "./creator-store";
 export interface StandbyLookup {
   readonly classCode: number;
   readonly primaryColo: Colo;
-  readonly attemptedName: string;
+  readonly calledName: string;
   // The issuer loads this from its own configuration, independently of the edge.
   readonly configuredServingName: string;
   readonly nowMs: number;
@@ -15,7 +15,7 @@ export interface StandbyLookup {
   readonly releaseAfterMs: number;
 }
 
-export interface VerifiedStandby {
+export interface TrustedStandby {
   readonly name: string;
   // Exclusive on receipt and at use. The app applies its own clock-skew margin.
   readonly expiresAtMs: number;
@@ -35,11 +35,11 @@ const fromHint = `SELECT s.name, s.verified_at_ms AS spare_verified, min(b.verif
   WHERE b.name = ? AND b.verified_at_ms > ? AND b.verified_at_ms <= ?
   AND ${candidate}`;
 
-export async function readVerifiedStandby(
+export async function readTrustedStandby(
   db: SqlDatabase,
   input: StandbyLookup,
-): Promise<VerifiedStandby | null> {
-  const { nowMs, verifiedMaxAgeMs, releaseAfterMs, attemptedName } = input;
+): Promise<TrustedStandby | null> {
+  const { nowMs, verifiedMaxAgeMs, releaseAfterMs, calledName } = input;
   if (
     ![nowMs, verifiedMaxAgeMs, releaseAfterMs].every(
       (n) => Number.isSafeInteger(n) && n >= 0,
@@ -47,7 +47,7 @@ export async function readVerifiedStandby(
   ) {
     throw new RangeError("standby lookup requires nonnegative integer times");
   }
-  if (!attemptedName || !verifiedMaxAgeMs || !releaseAfterMs) return null;
+  if (!calledName || !verifiedMaxAgeMs || !releaseAfterMs) return null;
 
   const earliest = Math.max(-1, nowMs - verifiedMaxAgeMs);
   // An unregister can commit after this read with an earlier decision time.
@@ -56,14 +56,14 @@ export async function readVerifiedStandby(
   const slots = [
     input.classCode,
     input.primaryColo,
-    attemptedName,
+    calledName,
     Math.max(-1, nowMs - spareLifetimeMs),
     nowMs,
   ];
   const statement =
-    attemptedName === input.configuredServingName
+    calledName === input.configuredServingName
       ? db.prepare(fromConfig).bind(...slots)
-      : db.prepare(fromHint).bind(attemptedName, earliest, nowMs, ...slots);
+      : db.prepare(fromHint).bind(calledName, earliest, nowMs, ...slots);
   const {
     results: [row],
   } = await statement.all();

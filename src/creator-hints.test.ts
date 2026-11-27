@@ -202,7 +202,7 @@ describe("rounds", () => {
 
   // One class's probe that answers with no colo, beside another's that
   // answers from a known colo: the round taught nothing, and its wait
-  // doubles. A class behind an open attempt adds nothing to the round.
+  // doubles. A class behind an open intent adds nothing to the round.
   test("doubles the wait on a usable answer beside one with no colo", async () => {
     const other = await worker([ORD]);
     const nowhere: ScriptedClass = {
@@ -258,10 +258,10 @@ describe("rounds", () => {
     expect(await waits()).toEqual([wait("ENAM", 2, 2), wait("enam", 2, 2)]);
   });
 
-  // A class with attempts open creates nothing until they resolve, so its
+  // A class with open intents creates nothing until they resolve, so its
   // forecast in shadow says so and does not count it as one that would
   // create.
-  test("forecasts a class in shadow behind open attempts as conditional", async () => {
+  test("forecasts a class in shadow behind open intents as conditional", async () => {
     world.creator
       .query(
         "INSERT INTO follow_open_intent (op_id, class_code, name, at_ms) VALUES ('op-open', ?, 'scheduler-test-enam-9', ?)",
@@ -277,7 +277,7 @@ describe("rounds", () => {
     const report = await at(0);
     expect(report.wouldCreate).toEqual([]);
     expect(world.lines).toContain(
-      "[follow] scheduler shadow - would resolve its open attempts first, then probe through enam",
+      "[follow] scheduler shadow - would resolve its open intents first, then probe through enam",
     );
   });
 
@@ -312,7 +312,7 @@ describe("rounds", () => {
   });
 
   // With every class in shadow nothing is probed, so nothing moves the
-  // wait, a wait the pass could not trust included.
+  // wait, an invalid one included.
   test("writes no wait in a pass where every class is in shadow", async () => {
     seedWait(wait("enam", 48, 0));
     await setMode(world.handle(), {
@@ -521,8 +521,8 @@ describe("a cap lowered to one pass and raised again", () => {
 
 describe("a cap lowered while no class can probe", () => {
   // A wait longer than a lowered cap is dropped by a pass in which a class
-  // acts, even one whose open attempt keeps it from probing, so raising the
-  // cap again once the attempt resolves does not revive the old wait.
+  // acts, even one whose open intent keeps it from probing, so raising the
+  // cap again once the intent resolves does not revive the old wait.
   test("drops the wait, and the restored cap starts from none", async () => {
     const lost: ScriptedClass = {
       ...cls,
@@ -544,7 +544,7 @@ describe("a cap lowered while no class can probe", () => {
   });
 });
 
-describe("a wait the pass cannot trust", () => {
+describe("an invalid wait", () => {
   // The risk this guards: a cap since lowered, a clock that ran backward or a
   // hand edit leaves a wait that would hold the probes back for as long as it
   // says. It is dropped and the round runs.
@@ -568,7 +568,7 @@ describe("a wait the pass cannot trust", () => {
     await at(0, [nowhere]);
     expect(await waits()).toEqual([]);
     expect(world.lines).toContain(
-      "[follow] region hint enam's wait cannot be trusted - deleted",
+      "[follow] region hint enam's wait is invalid - deleted",
     );
   });
 });
@@ -602,7 +602,7 @@ describe("a new colo", () => {
     const learning = scriptedClass([ORD], { enam: [ORD, DEN], weur: [ORD] });
     learning.where.set("scheduler-ord", ORD);
     const report = await world.pass(learning, {
-      attemptsPerClassPerPass: 1,
+      budgetPerClassPerPass: 1,
       laneCodes: [],
     });
     expect(report.learnedColos).toEqual([DEN]);
@@ -762,7 +762,7 @@ describe("a young gap", () => {
     seedWait(wait("enam", 4, 3));
     world.primary = { colo: MIA, region: "ENAM" };
     const report = await world.pass(cls, {
-      attemptsPerClassPerPass: 0,
+      budgetPerClassPerPass: 0,
       laneCodes: [],
     });
     expect(report.regionHintsProbed).toEqual(["enam"]);

@@ -4,14 +4,14 @@ import type { Colo } from "./colo";
 import { moveSlot, unregisterSlot, readReleasePending } from "./creator-store";
 import { unregisterSpare, promoteSpare } from "./spare-store";
 import { sqliteHandle } from "./sqlite-test-handle";
-import { readVerifiedStandby, type StandbyLookup } from "./verified-standby";
+import { readTrustedStandby, type StandbyLookup } from "./trusted-standby";
 
 const now = Date.UTC(2026, 0, 2, 1);
 const lookup: StandbyLookup = {
   classCode: 1,
   primaryColo: "ORD" as Colo,
   configuredServingName: "configured",
-  attemptedName: "configured",
+  calledName: "configured",
   nowMs: now,
   verifiedMaxAgeMs: 3000,
   releaseAfterMs: 5000,
@@ -42,15 +42,15 @@ function add(
 }
 
 const read = (override: Partial<StandbyLookup> = {}) =>
-  readVerifiedStandby(sqliteHandle(sqlite), { ...lookup, ...override });
+  readTrustedStandby(sqliteHandle(sqlite), { ...lookup, ...override });
 
 test("a configured name outlives its registration but cannot grant a hint that authority", async () => {
   add("follow_spare", "spare", now - 100);
   expect(await read()).toEqual({ name: "spare", expiresAtMs: now + 2900 });
-  expect(await read({ attemptedName: "old-hint" })).toBeNull();
+  expect(await read({ calledName: "old-hint" })).toBeNull();
   // A still-registered base can be apart after the primary moves.
   add("follow_slot", "old-hint", now - 1800, 1, "MIA");
-  expect(await read({ attemptedName: "old-hint" })).toEqual({
+  expect(await read({ calledName: "old-hint" })).toEqual({
     name: "spare",
     expiresAtMs: now + 1200,
   });
@@ -68,7 +68,7 @@ test.each([null, now - 3000, now + 1])(
     expect(await read()).toBeNull();
     add("follow_spare", "z", now);
     add("follow_slot", "hint", stamp);
-    expect(await read({ attemptedName: "hint" })).toBeNull();
+    expect(await read({ calledName: "hint" })).toBeNull();
     expect((await read())?.name).toBe("z");
   },
 );
@@ -105,14 +105,14 @@ test.each(["spare", "promoted"] as const)(
     add("follow_spare", name, verifiedAtMs);
     add("follow_slot", "hint", now, 1, "MIA");
     const releaseAfterMs = 200;
-    for (const attemptedName of ["configured", "hint"]) {
-      expect(await read({ attemptedName, releaseAfterMs })).toEqual({
+    for (const calledName of ["configured", "hint"]) {
+      expect(await read({ calledName, releaseAfterMs })).toEqual({
         name,
         expiresAtMs: verifiedAtMs + releaseAfterMs,
       });
       expect(
         await read({
-          attemptedName,
+          calledName,
           releaseAfterMs,
           nowMs: verifiedAtMs + releaseAfterMs,
         }),

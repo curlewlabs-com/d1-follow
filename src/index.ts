@@ -76,10 +76,10 @@ export {
   type LaneChangeRow,
 } from "./app-lane-reads";
 export {
-  readVerifiedStandby,
+  readTrustedStandby,
   type StandbyLookup,
-  type VerifiedStandby,
-} from "./verified-standby";
+  type TrustedStandby,
+} from "./trusted-standby";
 export {
   registeredClassOf,
   readPlacementClaim,
@@ -112,7 +112,7 @@ export {
   LANE_CHANGED_BY,
   LANE_HANDOFF_THRESHOLD,
   LANE_HANDOFF_SETTLE_MS,
-  LANE_RUN_MAX_GAP_MS,
+  LANE_RUN_MAX_IDLE_MS,
   nextLaneRun,
   NO_RUN,
   type Admission,

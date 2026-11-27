@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS follow_open_intent (
 -- release rule allows its release (README sec."The creator: making and keeping
 -- slots"), and goes in the batch that records the release. `attempted_at_ms` is
 -- when its last release intent was written, NULL before the first: releases are
--- tried least recently attempted first, so a release that keeps failing cannot
+-- tried oldest `attempted_at_ms` first, so a release that keeps failing cannot
 -- hold back the rest of its class's budget.
 CREATE TABLE IF NOT EXISTS follow_release_pending (
   name TEXT PRIMARY KEY CHECK (length(name) > 0),
@@ -158,12 +158,12 @@ CREATE TABLE IF NOT EXISTS follow_release_pending (
 
 -- A pass reads a class's releases in this order and stops at its budget, so
 -- however many wait, the read walks this index no further than the budget plus
--- the rows it skips. NULL sorts first, so a release never attempted goes ahead.
+-- the rows it skips. NULL sorts first, so a release never tried goes ahead.
 CREATE INDEX IF NOT EXISTS follow_release_pending_due
   ON follow_release_pending (class_code, attempted_at_ms, unregistered_at_ms);
 
 -- The colos the creator keeps a slot of each class in (README sec."The creator:
--- making and keeping slots"): each colo a creation attempt has landed in, and
+-- making and keeping slots"): each colo a creation has landed in, and
 -- each colo a slot was registered in, from the pass that first saw it. Passes
 -- never remove a colo.
 CREATE TABLE IF NOT EXISTS follow_colo (
@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS follow_hint_wait (
   region_hint TEXT PRIMARY KEY CHECK (length(region_hint) > 0),
   -- Each time is held to the integers a pass reads exactly, as follow_gap's
   -- are, so no row can stop the pass that reads it (src/creator-hints.ts drops
-  -- a wait it cannot trust).
+  -- an invalid wait).
   wait_ms INTEGER NOT NULL CHECK (wait_ms BETWEEN 1 AND 9007199254740991),
   -- When the next round is due: the start of the pass that set the wait, plus
   -- the wait.

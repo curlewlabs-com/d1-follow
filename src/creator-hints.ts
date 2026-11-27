@@ -9,10 +9,10 @@ import { passReading, type PassClock } from "./pass-clock";
 export interface HintPacing {
   // True when the pass's probes through the hint are a round.
   readonly round: boolean;
-  // Why, for the pass's log: no wait; a wait the pass cannot trust, dropped;
-  // a wait that has passed; one still running.
-  readonly reason: "none" | "untrusted" | "due" | "waiting";
-  // The wait the next one doubles, when the pass can trust it.
+  // Why, for the pass's log: no wait; an invalid wait, dropped; a wait that
+  // has passed; one still running.
+  readonly reason: "none" | "invalid" | "due" | "waiting";
+  // The wait the next one doubles, when it is valid.
   readonly waitMs: number | null;
   // While the hint waits, the earliest start of a pass that is its round.
   readonly dueAtMs: number | null;
@@ -26,8 +26,9 @@ function pacesNothing(at: PassClock): boolean {
 
 // What `wait` makes of the hint in the pass that began at `at.passStartMs`.
 // A wait longer than the cap, or due further ahead than its own length, is a
-// cap since lowered, a clock that ran backward or a hand edit; trusting it
-// could hold the probes back for as long as it says, so it is dropped. So is
+// cap since lowered, a clock that ran backward or a hand edit; keeping it
+// could hold the probes back for as long as it says, so it is invalid and
+// dropped. So is
 // a wait set before `learnedAtMs`, when the newest candidate colo joined: the
 // round that set it did not know of that colo, as when a pass with every
 // class in shadow, or an older build, added the colo and ended no wait.
@@ -45,7 +46,7 @@ export function paceHint(
     wait.dueAtMs - at.passStartMs > wait.waitMs ||
     (learnedAtMs !== null && wait.dueAtMs - wait.waitMs < learnedAtMs)
   ) {
-    return { round: true, reason: "untrusted", waitMs: null, dueAtMs: null };
+    return { round: true, reason: "invalid", waitMs: null, dueAtMs: null };
   }
   if (pacesNothing(at)) {
     return { round: true, reason: "due", waitMs: null, dueAtMs: null };

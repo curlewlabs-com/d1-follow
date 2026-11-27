@@ -110,7 +110,7 @@ export const CREATOR_SQL = {
     "SELECT name, class_code, object_id, unregistered_at_ms FROM follow_release_pending ORDER BY unregistered_at_ms",
   readReleaseDue:
     "SELECT name, class_code, object_id, unregistered_at_ms FROM follow_release_pending WHERE class_code = ? AND unregistered_at_ms <= ? AND name NOT IN (SELECT value FROM json_each(?)) ORDER BY attempted_at_ms, unregistered_at_ms LIMIT ?",
-  stampReleaseAttempt:
+  stampReleaseTried:
     "UPDATE follow_release_pending SET attempted_at_ms = ? WHERE name = ?",
   dropReleasePending: "DELETE FROM follow_release_pending WHERE name = ?",
   restampReleasePending:
@@ -258,26 +258,26 @@ export function ledgerStatement(
     );
 }
 
-// Starts a creation attempt, intent before act. It takes the class's next name
-// number, then writes the attempt's intent under the exact name `nameOf` makes
-// of it - the name format is the app's - and only then hands the name back for
-// the caller to address. An attempt whose intent cannot be written does not
-// run, and its number stays taken: a number is taken once whatever then happens
-// to the name, so a name is never reused. `nameOf` must give names no other
+// Starts a creation, intent before act. It takes the class's next name
+// number, then writes the creation's intent under the exact name `nameOf`
+// makes of it - the name format is the app's - and only then hands the name
+// back for the caller to address. A creation whose intent cannot be written
+// does not run, and its number stays taken: a number is taken once whatever
+// then happens to the name, so a name is never reused. `nameOf` must give names no other
 // class's gives, since a name keys the registry and the open intents across
 // classes. The intent records the name's object id too, from `objectIdOf`,
 // because the census finds the ledger's account of an object by its id: an
 // object an interrupted creation left holding data is then reported as that
-// unresolved attempt, not as one nothing accounts for.
+// unresolved intent, not as one nothing accounts for.
 export async function beginCreation(
   db: SqlDatabase,
-  attempt: CreationAttempt,
+  creation: Creation,
 ): Promise<{ readonly number: number; readonly name: string }> {
-  const { number, name } = await beginCreationWith(db, attempt, []);
+  const { number, name } = await beginCreationWith(db, creation, []);
   return { number, name };
 }
 
-export interface CreationAttempt {
+export interface Creation {
   readonly classCode: number;
   readonly opId: string;
   readonly atMs: number;
@@ -291,7 +291,7 @@ export interface CreationAttempt {
 // beginCreation alone.
 export async function beginCreationWith(
   db: SqlDatabase,
-  attempt: CreationAttempt,
+  creation: Creation,
   alongside: readonly SqlStatement[],
 ): Promise<{
   readonly number: number;
@@ -300,36 +300,36 @@ export async function beginCreationWith(
 }> {
   const { results } = await db
     .prepare(CREATOR_SQL.takeNameNumber)
-    .bind(attempt.classCode)
+    .bind(creation.classCode)
     .all();
   const [row] = results;
   if (row === undefined) {
     throw new CreatorStoreError(
-      `no name number returned for class ${attempt.classCode}`,
+      `no name number returned for class ${creation.classCode}`,
     );
   }
   const number = integerField(row, "last_number");
-  const name = attempt.nameOf(number);
-  // The open-intent row goes with the intent, so an attempt whose answer is
+  const name = creation.nameOf(number);
+  // The open-intent row goes with the intent, so a creation whose answer is
   // lost is found by a later pass without reading the ledger.
   const committed = await db.batch([
     ledgerStatement(db, {
-      opId: attempt.opId,
-      atMs: attempt.atMs,
+      opId: creation.opId,
+      atMs: creation.atMs,
       kind: "creation_intent",
-      classCode: attempt.classCode,
+      classCode: creation.classCode,
       name,
-      objectId: attempt.objectIdOf(name),
+      objectId: creation.objectIdOf(name),
     }),
     db
       .prepare(CREATOR_SQL.openIntent)
-      .bind(attempt.opId, attempt.classCode, name, attempt.atMs),
+      .bind(creation.opId, creation.classCode, name, creation.atMs),
     ...alongside,
   ]);
   return { number, name, alongside: committed.slice(2) };
 }
 
-// Records a creation attempt's name as spent: the object landed where the
+// Records a creation's name as spent: the object landed where the
 // creator did not keep it, holds no storage, and ceases on its own.
 export async function recordSpentName(
   db: SqlDatabase,
@@ -404,8 +404,8 @@ export async function registerSlotWith(
       objectId: slot.objectId,
       colo: slot.colo,
     }),
-    // A created slot is its attempt's outcome and closes it. A seeded one is
-    // no attempt's outcome, so it closes nothing, whatever its op id.
+    // A created slot is its creation's outcome and closes its intent. A seeded
+    // one is no creation's outcome, so it closes nothing, whatever its op id.
     ...(record.kind === "created"
       ? [db.prepare(CREATOR_SQL.closeIntent).bind(record.opId)]
       : []),
@@ -682,7 +682,7 @@ export async function lastCopiedLaneSeq(
     : integerField(row, "seq");
 }
 
-// A creation attempt whose outcome is not recorded yet.
+// A creation's intent whose outcome is not recorded yet.
 export interface OpenIntent {
   readonly opId: string;
   readonly classCode: number;
@@ -690,8 +690,8 @@ export interface OpenIntent {
   readonly atMs: number;
 }
 
-// The attempts begun before `beforeMs` that have no outcome: a pass resolves
-// them by observing the name, leaving its own attempts alone.
+// The open intents written before `beforeMs`: a pass resolves them by
+// observing the name, leaving its own creations' intents alone.
 export async function readOpenIntents(
   db: SqlDatabase,
   beforeMs: number,
@@ -729,8 +729,8 @@ export async function readReleasePending(
 }
 
 // Up to `limit` of a class's releases that are due: out of the registry since
-// `unregisteredByMs` or earlier and not named in `keep`, least recently
-// attempted first.
+// `unregisteredByMs` or earlier and not named in `keep`, least recently tried
+// first.
 export async function readReleaseDue(
   db: SqlDatabase,
   due: {
@@ -758,8 +758,8 @@ export async function readReleaseDue(
 }
 
 // A release's intent, written before the object is asked to empty itself, with
-// the attempt stamped on the pending row in the same batch. A release whose
-// intent cannot be written does not run.
+// the time it is tried stamped on the pending row in the same batch. A release
+// whose intent cannot be written does not run.
 export async function beginRelease(
   db: SqlDatabase,
   release: PendingRelease & { readonly opId: string; readonly atMs: number },
@@ -773,9 +773,7 @@ export async function beginRelease(
       name: release.name,
       objectId: release.objectId,
     }),
-    db
-      .prepare(CREATOR_SQL.stampReleaseAttempt)
-      .bind(release.atMs, release.name),
+    db.prepare(CREATOR_SQL.stampReleaseTried).bind(release.atMs, release.name),
   ]);
 }
 

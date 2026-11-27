@@ -148,7 +148,7 @@ describe("the primary's gap", () => {
     await world.seed("scheduler-ord", ORD, T0_MS);
     const cls = scriptedClass(Array.from({ length: 6 }, () => ORD));
     cls.where.set("scheduler-ord", ORD);
-    const report = await world.pass(cls, { attemptsPerClassPerPass: 4 });
+    const report = await world.pass(cls, { budgetPerClassPerPass: 4 });
     expect(report.spent).toHaveLength(5);
     expect(report.created).toEqual([]);
   });
@@ -236,10 +236,10 @@ describe("region hints", () => {
   });
 });
 
-describe("attempts", () => {
+describe("open intents", () => {
   // A placed object the registry refuses (here, because another slot took
   // the colo first) would hold its marker forever outside every record, so it
-  // is emptied, and its attempt stays open for a later pass.
+  // is emptied, and its intent stays open for a later pass.
   test("empties a placed object the registry refuses", async () => {
     await world.act();
     const cls = scriptedClass([ORD]);
@@ -250,7 +250,7 @@ describe("attempts", () => {
         await world.seed("scheduler-racer", colo, T0_MS);
       },
     };
-    const report = await world.pass(racing, { attemptsPerClassPerPass: 1 });
+    const report = await world.pass(racing, { budgetPerClassPerPass: 1 });
     expect(report.created).toEqual([]);
     expect(cls.releasedNames).toEqual(["scheduler-test-enam-1"]);
     expect(report.failures).toHaveLength(1);
@@ -261,9 +261,9 @@ describe("attempts", () => {
     ).toEqual(["scheduler-test-enam-1"]);
   });
 
-  // An attempt resolved later may have been placed before its answer was
+  // An open intent resolved later may have been placed before its answer was
   // lost, so one that is not kept is emptied before it is recorded as spent.
-  test("empties a resolved attempt before spending it", async () => {
+  test("empties a resolved intent's object before spending it", async () => {
     await world.act();
     const cls = scriptedClass([ORD, ORD]);
     const lost: CreatorClass = {
@@ -276,10 +276,10 @@ describe("attempts", () => {
     };
     await world.seed("scheduler-serving", ORD, T0_MS);
     cls.where.set("scheduler-serving", ORD);
-    await world.pass(lost, { attemptsPerClassPerPass: 1 });
+    await world.pass(lost, { budgetPerClassPerPass: 1 });
 
     world.clock += HOUR_MS;
-    const resolved = await world.pass(cls, { attemptsPerClassPerPass: 1 });
+    const resolved = await world.pass(cls, { budgetPerClassPerPass: 1 });
     // The second is this pass's own probe, spent beside the serving slot
     // without being emptied, since it was never placed.
     expect(resolved.spent.map((o) => o.name)).toEqual([
@@ -292,7 +292,7 @@ describe("attempts", () => {
   // Both cleanups empty an object the creator minted and never registered,
   // and an app may still protect such a name. The keep list that guards the
   // release step guards them too: a protected name is never emptied, and its
-  // attempt stays open rather than being recorded as spent.
+  // intent stays open rather than being recorded as spent.
   test("empties no protected name when the registry refuses it", async () => {
     await world.act();
     const cls = scriptedClass([ORD]);
@@ -304,7 +304,7 @@ describe("attempts", () => {
       },
     };
     const report = await world.pass(racing, {
-      attemptsPerClassPerPass: 1,
+      budgetPerClassPerPass: 1,
       protectedNames: new Set(["scheduler-test-enam-1"]),
     });
     expect(cls.releasedNames).toEqual([]);
@@ -316,7 +316,7 @@ describe("attempts", () => {
     expect(report.created).toEqual([]);
   });
 
-  test("leaves a resolved attempt open when its name holds a lane", async () => {
+  test("leaves an intent open when its name holds a lane", async () => {
     await world.act();
     const cls = scriptedClass([ORD, ORD]);
     const lost: CreatorClass = {
@@ -329,7 +329,7 @@ describe("attempts", () => {
     };
     await world.seed("scheduler-serving", ORD, T0_MS);
     cls.where.set("scheduler-serving", ORD);
-    await world.pass(lost, { attemptsPerClassPerPass: 1 });
+    await world.pass(lost, { budgetPerClassPerPass: 1 });
     world.app
       .query(
         "INSERT INTO follow_lane (lane, holder, seq, changed_at_ms, changed_by) VALUES (1, 'scheduler-test-enam-1', 1, 0, 3)",
@@ -337,7 +337,7 @@ describe("attempts", () => {
       .run();
 
     world.clock += HOUR_MS;
-    const resolved = await world.pass(cls, { attemptsPerClassPerPass: 1 });
+    const resolved = await world.pass(cls, { budgetPerClassPerPass: 1 });
     expect(cls.releasedNames).toEqual([]);
     expect(resolved.spent.map((o) => o.name)).not.toContain(
       "scheduler-test-enam-1",
@@ -349,9 +349,9 @@ describe("attempts", () => {
     ).toEqual(["scheduler-test-enam-1"]);
   });
 
-  // Through an outage every attempt's answer is lost. Resolutions share the
+  // Through an outage every creation's answer is lost. Resolutions share the
   // pass's budget with attempts at the primary's gap, so the calls stay at one
-  // pass's budget, and a class with attempts still open starts no new ones,
+  // pass's budget, and a class with intents still open makes no creation,
   // not even its probes, so the backlog does not grow either, even when the
   // budget has room for more.
   test("keeps the backlog and the calls bounded through an outage", async () => {
@@ -365,12 +365,12 @@ describe("attempts", () => {
         throw new Error("down");
       },
     };
-    await world.pass(down, { attemptsPerClassPerPass: 2 });
+    await world.pass(down, { budgetPerClassPerPass: 2 });
     for (let n = 0; n < 3; n++) {
       // Past any gap's wait, with room in the budget for new attempts.
       world.clock += 24 * HOUR_MS;
       calls = 0;
-      await world.pass(down, { attemptsPerClassPerPass: 4 });
+      await world.pass(down, { budgetPerClassPerPass: 4 });
       expect(calls).toBe(3);
     }
     expect(await readOpenIntents(world.handle(), world.clock)).toHaveLength(3);
@@ -378,7 +378,7 @@ describe("attempts", () => {
 
   // A backlog larger than the budget is worked through a budget at a time,
   // never re-observed all at once.
-  test("resolves no more open attempts in a pass than its budget", async () => {
+  test("resolves no more open intents in a pass than its budget", async () => {
     await world.act();
     world.primary = { colo: MIA, region: "ENAM" };
     let calls = 0;
@@ -389,16 +389,16 @@ describe("attempts", () => {
         throw new Error("down");
       },
     };
-    await world.pass(down, { attemptsPerClassPerPass: 4 });
+    await world.pass(down, { budgetPerClassPerPass: 4 });
     world.clock += 24 * HOUR_MS;
     calls = 0;
-    await world.pass(down, { attemptsPerClassPerPass: 2 });
+    await world.pass(down, { budgetPerClassPerPass: 2 });
     expect(calls).toBe(2);
   });
 
-  // An answer lost on the way back leaves the attempt open; a later pass asks
+  // An answer lost on the way back leaves the intent open; a later pass asks
   // the name where it landed and records the outcome then.
-  test("resolves an attempt whose answer was lost", async () => {
+  test("resolves an intent whose answer was lost", async () => {
     await world.act();
     const cls = scriptedClass([ORD, ORD]);
     const flaky: CreatorClass = {
@@ -409,14 +409,14 @@ describe("attempts", () => {
         return { colo: cls.where.get(name) ?? null, markedColo: null };
       },
     };
-    const lost = await world.pass(flaky, { attemptsPerClassPerPass: 1 });
+    const lost = await world.pass(flaky, { budgetPerClassPerPass: 1 });
     expect(lost.created).toEqual([]);
     expect(await readOpenIntents(world.handle(), world.clock + 1)).toHaveLength(
       1,
     );
 
     world.clock += HOUR_MS;
-    const resolved = await world.pass(cls, { attemptsPerClassPerPass: 1 });
+    const resolved = await world.pass(cls, { budgetPerClassPerPass: 1 });
     expect(resolved.created.map((o) => o.name)).toEqual([
       "scheduler-test-enam-1",
     ]);

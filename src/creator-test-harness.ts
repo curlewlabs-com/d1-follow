@@ -165,7 +165,7 @@ function config(cls: CreatorClass, overrides: Partial<CreatorConfig> = {}) {
   return {
     classes: [cls],
     regionHint: "enam",
-    attemptsPerClassPerPass: 4,
+    budgetPerClassPerPass: 4,
     passIntervalMs: HOUR_MS,
     maxBackoffMs: 24 * HOUR_MS,
     verifiedMaxAgeMs: 2 * HOUR_MS,

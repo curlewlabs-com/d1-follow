@@ -16,7 +16,7 @@ follows the primary when it moves:
 - **A lane** for singleton objects: admit work only while a D1 record names this
   object, and hand the record to an object beside the primary inside the
   object's own lock.
-- **A creator**: a separate cron-driven Worker that keeps a verified object of
+- **A creator**: a separate cron-driven Worker that keeps a trusted object of
   each class waiting in each colo Cloudflare places objects in, so nothing has
   to be created at the moment the primary moves. It comes with its own D1
   schema, a ledger of every act, and a shadow mode for each class, lane and
@@ -121,7 +121,7 @@ const placement = placementOf(
 ### Route a stateless object
 
 Before any of the request's own D1 work, call `routeRequest` with the placement,
-the object's own name, the request's hop count, and a lookup of verified slots
+the object's own name, the request's hop count, and a lookup of trusted slots
 from the object's cached copy of the registry (`readSlots` against the creator's
 database; `registryReadDue` says when to read it again). A `forward` decision
 means calling that slot with a hop count of one and returning its answer, with
@@ -165,7 +165,7 @@ another.
 
 Built:
 
-- the observers in [Concepts](#concepts);
+- the observers in the [Glossary](#glossary);
 - the lane's admission decision and its run toward a handoff (`admit`,
   `nextLaneRun`, `handoffColo`, and `readSlotsIn` for the target slot);
 - the schemas and store statements in
@@ -208,7 +208,10 @@ The rest of this README is the design, built parts and unbuilt alike.
   slot beside the primary while it holds its own lock, so the old holder's last
   unit of work and the new holder's first cannot overlap.
 
-## Concepts
+## Glossary
+
+Each word here names one thing, and the code, its log lines and this README use
+it for that thing alone.
 
 - **Observation**: an object's own colo, from a fresh `/cdn-cgi/trace` read
   cached per isolate, and the primary's colo, from a D1 result whose
@@ -219,12 +222,71 @@ The rest of this README is the design, built parts and unbuilt alike.
   Without it there is no observation, and every object serves where it is. A
   replica's result is no observation of the primary, and an observation older
   than ten minutes counts as none.
-- **Slot**: one object of a class in one colo, listed in the registry with when
-  it last answered from its colo. It is verified while that answer is less than
-  two hours old.
+- **Observe**: ask where something is without changing it. The observers
+  (`SelfColoCache`, `PrimaryObserver`) make an observation from reads the object
+  already makes. The app's observe call (`CreatorClass.observe`) asks an object
+  where it answers from and which marker it holds; a name that carries a region
+  hint and does not exist yet is born by the call, which is how every creation
+  is made. A pass's observe step (`observeSlots`, `observeSpares`) makes that
+  call on each registered slot and spare.
+- **Slot**: an object of a class that holds its placement marker in a colo,
+  listed in the registry (`follow_slot`) with when it last answered from there.
+  A class has one slot in a colo, its base slot; "slot" alone means that one.
+- **Spare**: a further slot of a class beside its base slot in the primary's
+  colo, listed in `follow_spare`. Each class keeps the number its configuration
+  says (`CreatorClass.spares`).
+- **Verified**: a slot is verified by an answer from its colo, and a spare by
+  one from its colo holding the marker placed for that colo. Its `verifiedAtMs`
+  is the latest such answer, and never moves back.
+- **Trusted**: whether a reader may use a slot or spare now. It is trusted while
+  its last verification is younger than the verified window
+  (`CreatorConfig.verifiedMaxAgeMs`), which the app configures. A forward, a
+  handoff and a standby lookup take only a trusted one, and a pass takes one
+  that is no longer trusted, and does not answer, out of its table.
 - **Candidate colo**: a colo the creator keeps a slot of each class in: one a
   creation of its own has landed in, or one a slot was registered in. The
-  creator starts knowing none.
+  creator starts knowing none, and a colo stays a candidate once added.
+- **Learned**: a candidate colo is learned when a creation lands in it while it
+  is no candidate (a pass's `learnedColos`). A colo added because a slot was
+  registered there is added, not learned.
+- **Gap**: what a class lacks: no slot of the class in a candidate colo or the
+  primary's colo, or, with its slot in the primary's colo, fewer spares there
+  than it keeps. A pass's report lists each colo where a class has no trusted
+  slot (`gaps`), and each class with fewer verified spares in the primary's colo
+  than it keeps (`spareGaps`).
+- **Pass**: one run of the creator (`runCreatorPass`), once each cron period,
+  under the pass lease.
+- **Creation**: one object the creator brings into being. It takes the class's
+  next name, writes the creation's intent, and makes the observe call on the
+  name with a region hint. It ends as a slot, a spare, or a spent name. Every
+  probe and every attempt is a creation.
+- **Probe**: a creation through a region hint, made to learn where the hint
+  lands ([Pacing the probes](#pacing-the-probes) says when a class makes one).
+- **Attempt**: a creation for a gap in the primary's colo, through the hint for
+  the primary's region, beyond the class's probes
+  ([Pacing the attempts](#pacing-the-attempts)). A creation whose answer was
+  lost is an open intent, and the bound on a class's pass is its budget. The
+  release queue's `attempted_at_ms` column keeps its stored name, under
+  [Schema changes](#schema-changes): it says when the release was last tried.
+- **Budget**: how many names a class's pass takes on beyond its probes
+  (`CreatorConfig.budgetPerClassPerPass`). Resolving open intents and attempts
+  share it, and the class's releases are held to the same number. A pass's cost
+  is sized from it.
+- **Intent**: the ledger row a pass writes before a call that can fail midway, a
+  creation or a release, naming the object, so the act leaves a record whatever
+  becomes of its answer. Its outcome is the row that records how it ended.
+- **Open intent**: a creation's intent with no outcome, left by an answer lost
+  on the way back. A later pass resolves it by observing the name
+  (`readOpenIntents`); a class with one it cannot resolve makes no creation that
+  pass.
+- **Round**: a pass in which a region hint has no wait standing, so every class
+  that acts probes through it.
+- **Wait**: a region hint's time until its next round (`follow_hint_wait`),
+  under the cap `CreatorConfig.maxBackoffMs`
+  ([Pacing the probes](#pacing-the-probes)).
+- **Shadow** and **act**: the two modes of a class, a lane, and a stateless
+  class's forwarding ([Modes](#modes)). Act makes every call that acts on an
+  object or on traffic; shadow makes none, and logs each as `shadow - would`.
 - **Region hint**: the `locationHint` a creation names: a region such as `enam`,
   not a colo. Without one, a Durable Object is created near the code that first
   addresses it; with one, it is created in the hinted region, and Cloudflare
@@ -252,9 +314,9 @@ The object decides before any D1 work, so a forward can never repeat a write it
 already made:
 
 - **Forward**: when its observation is fresh, the primary is in another colo,
-  the registry has a verified slot of its class there, and the hop count is
-  zero, it hands the request to that slot with a hop count of one and returns
-  the slot's answer, with the slot's name as the hint.
+  the registry has a trusted slot of its class there, and the hop count is zero,
+  it hands the request to that slot with a hop count of one and returns the
+  slot's answer, with the slot's name as the hint.
 - **Serve**: otherwise it serves the request. If the request's own D1 results
   put the primary in another colo that has a slot, the answer still carries the
   hint; if that colo has none, it reports the gap.
@@ -275,8 +337,8 @@ and cache updates, not a relocation.
 ## Singleton lanes: admit, redirect, hand off under the lock
 
 The caller addresses its cached name, or the deployment default. On a redirect
-it caches the named holder and calls it once; a second redirect in the same
-attempt is logged and dropped, and the next attempt starts again.
+it caches the named holder and calls it once; a second redirect in the same call
+is logged and dropped, and the next call starts again.
 
 The object, holding its own serialization lock, reads the lane record in its
 first D1 query:
@@ -290,10 +352,10 @@ first D1 query:
 After each unit of work, still holding the lock, the holder counts consecutive
 observations that put the primary in the same other colo. When the count reaches
 the threshold - five by default, about five minutes for a lane that works once a
-minute - and a verified slot of its class is in that colo, it swaps the record
-to that slot. Its next caller is redirected. The threshold is also the lane's
-rate limit: a new holder has to see the primary elsewhere that many times before
-it hands off again, so a lane changes hands at most once per threshold. The swap
+minute - and a trusted slot of its class is in that colo, it swaps the record to
+that slot. Its next caller is redirected. The threshold is also the lane's rate
+limit: a new holder has to see the primary elsewhere that many times before it
+hands off again, so a lane changes hands at most once per threshold. The swap
 happens while the old holder holds its lock with nothing else in flight, and the
 new holder admits work only after reading the swapped record, so the two never
 overlap. A change of holder from outside, such as an operator's, goes through
@@ -302,7 +364,7 @@ the holder's own handoff call for the same reason.
 ## The creator: making and keeping slots
 
 The slots are a standing substrate that the router and the lanes assume: a
-verified object of each class in each candidate colo. Moving is cheap because
+trusted object of each class in each candidate colo. Moving is cheap because
 nothing has to be created at the moment of need. The creator keeps that true,
 with no operator step.
 
@@ -335,7 +397,7 @@ invocations that overlap never fill the same gap twice:
   the hint's round, and through every hint on every pass while the class has a
   young gap ([Pacing the probes](#pacing-the-probes)), intent before act. It
   takes the class's next name number, then writes a creation intent under the
-  exact name that number makes; an attempt whose intent cannot be written does
+  exact name that number makes; a creation whose intent cannot be written does
   not run, and its number stays taken. Then it addresses the name with the hint
   and asks the new object where it is. An object that landed in a colo where its
   class has no slot becomes a slot: the creator has it write its placement
@@ -343,26 +405,26 @@ invocations that overlap never fill the same gap twice:
   object holds no storage, so it ceases on its own, and the outcome records its
   name as spent. An intent left without an outcome, by an answer lost on the way
   back, is resolved on a later pass by observing the name. A pass that cannot
-  resolve a class's open attempt makes no creation for that class, probes
-  included, so an outage cannot grow the open attempts past what one pass opens,
+  resolve a class's open intent makes no creation for that class, probes
+  included, so an outage cannot grow the open intents past what one pass opens,
   its probes and attempts; its learning and refilling wait with it. The pass
   whose creations first fail still makes the rest of them.
 - **Fill the gap beside the primary.** When a class that acts has no slot in the
   primary's colo, or fewer spares there than it keeps, the pass spends the rest
-  of the class's attempts there, through the hint for the primary's region,
-  until the colo holds its slot and its spares. A primary whose region names no
-  hint gets none of these attempts: the probes are all that reach its colo.
-  Attempts per class per pass are bounded, and the gap's age paces them: a gap
-  is attempted on every pass while it is young, and once per cap after that
+  of the class's budget there in attempts, through the hint for the primary's
+  region, until the colo holds its slot and its spares. A primary whose region
+  names no hint gets none of these attempts: the probes are all that reach its
+  colo. The class's budget bounds them, and the gap's age paces them: a gap is
+  attempted on every pass while it is young, and once per cap after that
   ([Pacing the attempts](#pacing-the-attempts)).
-- **Report gaps.** It reports each candidate colo with no verified slot of a
+- **Report gaps.** It reports each candidate colo with no trusted slot of a
   class, and the primary's colo while it is no candidate.
 - **Release.** A slot is released only when it is out of the registry, is no
   lane's holder, is not the deployment default, and, for a stateless class, has
   been out of the registry for a day. A release that fails is retried on later
-  passes, no more per class per pass than the attempts bound, least recently
-  attempted first, so releases that keep failing never hold back the rest.
-  Whatever the class's own delay, a slot waits at least `LANE_HANDOFF_SETTLE_MS`
+  passes, no more per class per pass than its budget, least recently tried
+  first, so releases that keep failing never hold back the rest. Whatever the
+  class's own delay, a slot waits at least `LANE_HANDOFF_SETTLE_MS`
   (`src/lane.ts`) out of the registry, timed from after its unregister has
   committed: a handoff that validated it while it was registered commits its
   swap as a separate write, which can land after the pass unregistered it, and
@@ -379,11 +441,11 @@ invocations that overlap never fill the same gap twice:
 
 A pass renews its lease before each step that acts, and checks it again after
 every call that acts on an object (a creation, a placement, a release, or the
-observe that resolves an attempt), whether the call answered or failed, before
-it records anything about it. It stops if another pass has taken the lease. An
-object it placed is left as it is, with its attempt open for a later pass to
-resolve. Observing a registered slot acts on nothing, so the pass does not renew
-the lease around it: the stamp an answer leads to never moves a slot's
+observe that resolves an open intent), whether the call answered or failed,
+before it records anything about it. It stops if another pass has taken the
+lease. An object it placed is left as it is, with its intent open for a later
+pass to resolve. Observing a registered slot acts on nothing, so the pass does
+not renew the lease around it: the stamp an answer leads to never moves a slot's
 verification back, and the pass renews the lease before it takes a slot out of
 the registry, which it does only while the slot carries the verification the
 pass read, and a stamp matches a slot only in the colo its answer came from. It
@@ -394,7 +456,7 @@ lapsed and another pass took over. So each call that writes to an object (a
 placement, a mark in place, a release) carries a deadline a tenth of the lease
 before the lease lapses, and the object refuses the call once its own clock
 reads past it. The margin leaves room for the creator's clock and the object's
-to disagree. A refused call is a failed one: its attempt stays open for the pass
+to disagree. A refused call is a failed one: its intent stays open for the pass
 that holds the lease. A call that failed may still land before its deadline, so
 a pass with one keeps its lease until the lease lapses, and empties no object it
 made such a call to; a later pass does. Every path that empties an object, the
@@ -462,15 +524,15 @@ young gap keeps probing on every pass.
   runs longer when passes are missed. A cap no longer than a pass and a half
   paces nothing, since even a wait of the whole cap would end by the next pass:
   every pass is a round, and no wait is written.
-- **State the pass cannot trust.** A wait longer than the cap, or due further
-  ahead than its own length, is dropped and the round runs, so a cap since
-  lowered, a clock that ran backward or a hand edit never silences the probes.
-  So is a wait set before the newest candidate colo joined: the round that set
-  it did not know of the colo, as when a pass with every class in shadow, or an
-  older build, added it and ended no wait. A pass in which a class acts also
-  deletes the wait of a hint the creator no longer probes through, such as an
-  app hint its configuration has since changed, so the hint's first round is
-  open if it comes back.
+- **Invalid waits.** A wait longer than the cap, or due further ahead than its
+  own length, is dropped and the round runs, so a cap since lowered, a clock
+  that ran backward or a hand edit never silences the probes. So is a wait set
+  before the newest candidate colo joined: the round that set it did not know of
+  the colo, as when a pass with every class in shadow, or an older build, added
+  it and ended no wait. A pass in which a class acts also deletes the wait of a
+  hint the creator no longer probes through, such as an app hint its
+  configuration has since changed, so the hint's first round is open if it comes
+  back.
 - **Fenced by the lease.** Each write of a wait, and the batch that adds a colo
   and deletes the waits, names the pass lease in its own statements, so a pass
   that stalled and lost its lease cannot put back a wait the pass holding it
@@ -515,7 +577,7 @@ and one a day after.
   other, and a pass that stops partway has recorded what it created, and fails
   toward fewer attempts, never more. A gap's age is wall time from its first
   creation, whether or not later passes can create: a class in shadow, or one
-  with an attempt left open, makes no creation, and its gap ages all the same.
+  with an open intent, makes no creation, and its gap ages all the same.
 - **Young again.** A record no attempt has followed since it began has paced no
   attempt: a probe began it while the primary was elsewhere, or while the
   primary's region named no hint. The first pass that can attempt the gap starts
@@ -553,7 +615,7 @@ and one a day after.
 - **Shadow** writes no record, and logs whether the attempts are due.
 
 A pass creates no more than the bound allows whatever the pacing: per class, one
-probe through each region hint and the attempts bound.
+probe through each region hint and its budget.
 
 ### Spare slots in a table of their own
 
@@ -568,7 +630,7 @@ it, takes them out when the primary moves, promotes one when the primary's colo
 loses its base slot, and takes out any beyond the class's count, keeping
 verified ones first; a spare counts against the count once registered and toward
 the class's readiness only once verified (`src/creator-spares.ts`). An app sets
-each class's count (`CreatorClass.spares`). A caller can discover a verified
+each class's count (`CreatorClass.spares`). A caller can discover a trusted
 standby as described below. The caller owns execution and its placement audit.
 An app may keep spares of a class beside the base slot in the colo its primary
 is in, and only there: that is where a request is served and where a lane hands
@@ -602,12 +664,12 @@ below.
   as it does base slots, and verifies one only while it answers from its colo
   holding the marker placed for that colo; the census; and, once a spare can
   serve as the failover standby, the placement audit. An app's failover reads it
-  too, since its standby is a verified spare beside the primary. A lane's
-  handoff reads it, because the object a lane must leave can be the colo's base
-  slot: an object Cloudflare moved keeps its row until the creator's next pass,
-  and a lane that stopped at that row would wait for the pass beside a verified
-  spare. A forward keeps reading the base slots alone: a stale row costs it a
-  request served no closer, which the next pass mends.
+  too, since its standby is a trusted spare beside the primary. A lane's handoff
+  reads it, because the object a lane must leave can be the colo's base slot: an
+  object Cloudflare moved keeps its row until the creator's next pass, and a
+  lane that stopped at that row would wait for the pass beside a trusted spare.
+  A forward keeps reading the base slots alone: a stale row costs it a request
+  served no closer, which the next pass mends.
 - **The order, and what a rollback does.** The store's reads of the new table,
   and each reader above, deploy first, while the table is empty and nothing
   changes. Only then does the creator register a spare. A Worker rolled back to
@@ -635,17 +697,17 @@ below.
 An edge that has never received a response can ask a separate, read-only service
 for a standby. The service calls `readPrimary(appDb, reportFailure)` to observe
 the app primary. If the observation succeeds, it calls
-`readVerifiedStandby(creatorDb, input)` with that colo, the class, the name the
-edge attempted, its own configured serving name, the time immediately before the
+`readTrustedStandby(creatorDb, input)` with that colo, the class, the name the
+edge called, its own configured serving name, the time immediately before the
 registry read and the class's verification and release intervals.
 
-For the exact configured name, a verified spare stays eligible even after the
-unreachable base is unregistered. Load that configured name from trusted
-deployment configuration independently of the caller. For a different attempted
-name the same registry snapshot must also hold its fresh base registration. The
-target always comes from the spare table, in the observed primary colo, and
-differs from the attempted name. The read returns null when no candidate
-qualifies. A database failure rejects the read.
+For the exact configured name, a trusted spare stays eligible even after the
+unreachable base is unregistered. Load that configured name from the
+deployment's own configuration independently of the caller. For a different
+called name the same registry snapshot must also hold its fresh base
+registration. The target always comes from the spare table, in the observed
+primary colo, and differs from the called name. The read returns null when no
+candidate qualifies. A database failure rejects the read.
 
 Use the returned name only for the request that triggered discovery. Validate
 its class and environment naming convention and check its expiry immediately
@@ -660,25 +722,25 @@ issued. Before rolling back to a receiver without it, stop issuance and let
 every outstanding answer expire; the spare-table rollback above covers markers,
 not answers. During a restore, stop issuance, drain outstanding answers and
 reverify restored markers before resuming. This lookup does not make a timed-out
-write safe to retry. An abandonable attempt must return a target that starts
-route work only when its caller selects it. Once execution has been sent, losing
-its result cannot authorize another execution.
+write safe to retry. An abandonable call must return a target that starts route
+work only when its caller selects it. Once execution has been sent, losing its
+result cannot authorize another execution.
 
 **Measuring the accept window.** In an adopting deployment, each side recorded
-its own elapsed time, joined offline by a per-attempt ID. Subtracting the
-object's handler time from the caller's full RPC time gave a proxy for the
-accept round trip. The residual was 68 ms at the median, 249 ms at p99 and 571
-ms at p99.9. The object's entry counters separated its first serving call on an
-isolate that had run nothing else from calls on a warmed isolate. Full cold
-starts had a median of 144 ms and p99 of 505 ms, with 0.40% exceeding 1,500 ms.
-Later calls had a median residual of 64 ms. Some original calls started 2.361 to
-8.694 seconds after their caller's 10-second timeout. This proxy includes
-returning the result, so the deployment then timed the accept directly, on its
-eager accept call, which starts the handler as it returns the target: from the
-call's send to the target's arrival, on the caller's clock alone. Over one
-complete day it was 56 ms at the median and 715 ms at p99.9, with 0.07% of calls
-above 1,500 ms and none of the calls it recorded left without an accept or timed
-out. A 1,500 ms window clears that body by a wide margin. That reading is not a
+its own elapsed time, joined offline by a per-call ID. Subtracting the object's
+handler time from the caller's full RPC time gave a proxy for the accept round
+trip. The residual was 68 ms at the median, 249 ms at p99 and 571 ms at p99.9.
+The object's entry counters separated its first serving call on an isolate that
+had run nothing else from calls on a warmed isolate. Full cold starts had a
+median of 144 ms and p99 of 505 ms, with 0.40% exceeding 1,500 ms. Later calls
+had a median residual of 64 ms. Some original calls started 2.361 to 8.694
+seconds after their caller's 10-second timeout. This proxy includes returning
+the result, so the deployment then timed the accept directly, on its eager
+accept call, which starts the handler as it returns the target: from the call's
+send to the target's arrival, on the caller's clock alone. Over one complete day
+it was 56 ms at the median and 715 ms at p99.9, with 0.07% of calls above 1,500
+ms and none of the calls it recorded left without an accept or timed out. A
+1,500 ms window clears that body by a wide margin. That reading is not a
 prepared call's. The eager call starts dispatch before it returns its target. A
 prepared call checks its deadline, returns its target, and starts dispatch only
 when the caller invokes `result()`. Both invoke `result()`, but preparation puts
@@ -868,7 +930,7 @@ A staging incident showed how to track database availability and object
 placement separately. For the placement audit, apply `primaryColoOf` to the
 metadata of each application-database result from the object executing the
 request or tick, including each result in a batch. Record each usable colo with
-its attempt and observation time.
+its request and observation time.
 
 - **During the outage**, application requests logged a D1 storage-startup error
   and the query metrics stopped reporting activity. Use the application error
@@ -886,7 +948,7 @@ its attempt and observation time.
   ATL tick at 00:41. The tick establishes where the lane ran. Its primary colo
   is unknown in this example. Check the forwarding outcome, then compare the
   receiving object's execution colo with every distinct primary colo from its
-  application-database results on that attempt. Apply the same check to direct
+  application-database results on that request. Apply the same check to direct
   requests and lane ticks, and record any mismatches. Mark placement unknown if
   the execution colo or usable primary evidence is missing.
 

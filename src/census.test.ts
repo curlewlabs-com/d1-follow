@@ -120,7 +120,7 @@ describe("takeCensus", () => {
   });
 
   // An object the app keeps alive by name stays accounted for even when an
-  // operator's attempt on that name left an open intent, as a refused
+  // operator's call on that name left an open intent, as a refused
   // placement of a serving name does.
   test("counts a named object with an open intent as named", () => {
     const report = takeCensus(
