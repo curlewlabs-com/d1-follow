@@ -240,9 +240,14 @@ it for that thing alone.
   is the latest such answer, and never moves back.
 - **Trusted**: whether a reader may use a slot or spare now. It is trusted while
   its last verification is younger than the verified window
-  (`CreatorConfig.verifiedMaxAgeMs`), which the app configures. A forward, a
-  handoff and a standby lookup take only a trusted one, and a pass takes one
-  that is no longer trusted, and does not answer, out of its table.
+  (`CreatorConfig.verifiedMaxAgeMs`), which the app configures. The registry
+  reads (`readSlots`, `readSlotsIn`) return rows with their `verifiedAtMs`
+  whether or not they are trusted, so the app checks the window before it
+  forwards to a slot or hands a lane to one; the standby lookup applies it
+  itself, with the release bound
+  ([Discover a standby](#discover-a-standby-after-a-missed-accept)). A pass
+  takes a slot or spare that is no longer trusted, and does not answer, out of
+  its table.
 - **Candidate colo**: a colo the creator keeps a slot of each class in: one a
   creation of its own has landed in, or one a slot was registered in. The
   creator starts knowing none, and a colo stays a candidate once added.
@@ -286,7 +291,7 @@ it for that thing alone.
   ([Pacing the probes](#pacing-the-probes)).
 - **Shadow** and **act**: the two modes of a class, a lane, and a stateless
   class's forwarding ([Modes](#modes)). Act makes every call that acts on an
-  object or on traffic; shadow makes none, and logs each as `shadow - would`.
+  object or on traffic; shadow makes none.
 - **Region hint**: the `locationHint` a creation names: a region such as `enam`,
   not a colo. Without one, a Durable Object is created near the code that first
   addresses it; with one, it is created in the hinted region, and Cloudflare
@@ -820,11 +825,21 @@ own, and an app can keep slots before it lets anything move.
 
 **What the mode gates:** every call that acts on an object or on traffic - a
 creation, a placement, a mark in place, a release, a forward, a hint, a handoff.
-Act makes them. Shadow makes none: it logs each as `shadow - would ...`, and a
-pass's report names each class that would have made a creation (`wouldCreate`)
-and each name it would have resolved or released (`wouldRelease`). Resolving an
-open intent observes the object and then keeps or empties it, so a class in
-shadow leaves its open intents for a pass in which it acts.
+Act makes them. Shadow makes none.
+
+The creator applies a class's mode itself. In shadow a pass logs each creation,
+resolution and release it skips as `shadow - would ...`, and its report names
+each class that would have made a creation (`wouldCreate`) and each name it
+would have resolved or released (`wouldRelease`). A mark in place it skips is
+not forecast: the slot or spare that would have taken it is taken out, and that
+is logged. Resolving an open intent observes the object and then keeps or
+empties it, so a class in shadow leaves its open intents for a pass in which it
+acts.
+
+The app applies the forwarding and lane modes. `routeRequest`, `hintAfter` and
+`handoffColo` take no mode, so the app reads the modes (`readModes`) and makes
+no forward, hint or handoff while the subject is in shadow. Forwarding takes a
+lane code of its own, under the subject kind `lane`.
 
 **What runs in either mode:** everything that keeps the creator's database
 current. A pass stamps each slot and spare that answers; takes out of its table
