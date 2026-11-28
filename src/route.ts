@@ -29,8 +29,8 @@ export interface RouteInput {
   // forward. A forwarded request is served where it lands, so no request
   // bounces between objects.
   readonly hop: number;
-  // The verified slot of the object's class in `colo`, from its registry copy,
-  // or null.
+  // The trusted slot of the object's class in `colo`, or null. Apply trust.ts's
+  // rule at lookup time so forwarding and response hints use their own clocks.
   readonly slotIn: (colo: Colo) => RouteSlot | null;
 }
 

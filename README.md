@@ -158,9 +158,10 @@ the object's own name, the request's hop count, and a lookup of trusted slots
 (`trustedAt`) from the object's cached copy of the registry. Use `readSlots`
 against the creator's database and `registryReadDue` to decide when to read it
 again. A `forward` decision means calling that slot with a hop count of one and
-returning its answer, with its name as the hint. `hintAfter` gives the hint for
-a request served here. After a failed forward, `forwardCoolingDown` keeps the
-object serving locally for `ROUTE_FORWARD_COOLDOWN_MS`.
+returning its answer, with its name as the hint. For a request served here, pass
+the same lookup to `hintAfter` and evaluate `trustedAt` when selecting the hint.
+After a failed forward, `forwardCoolingDown` keeps the object serving locally
+for `ROUTE_FORWARD_COOLDOWN_MS`.
 
 ### Hold a singleton lane
 
@@ -286,12 +287,14 @@ The object decides before any D1 work, so a forward can never repeat a write it
 already made:
 
 - **Forward**: when its observation is fresh, the primary is in another colo,
-  the registry has a verified slot of its class there, and the hop count is
-  zero, it hands the request to that slot with a hop count of one and returns
-  the slot's answer, with the slot's name as the hint.
+  the lookup finds a trusted slot of its class there, and the hop count is zero,
+  it hands the request to that slot with a hop count of one and returns the
+  slot's answer, with the slot's name as the hint.
 - **Serve**: otherwise it serves the request. If the request's own D1 results
-  put the primary in another colo that has a slot, the answer still carries the
-  hint; if that colo has none, it reports the gap.
+  put the primary in another colo, `hintAfter` uses the same lookup as
+  forwarding, with `trustedAt` evaluated when selecting the hint. If the lookup
+  finds no trusted slot, the answer carries no hint and the object reports the
+  gap.
 - **Never twice**: a request whose hop count is one is served where it lands,
   even by a slot that finds itself away from the primary too, so no request
   bounces between objects.
