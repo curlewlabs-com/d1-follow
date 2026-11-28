@@ -4,16 +4,16 @@
 // app's own. Nothing else in the creator database reads or writes either
 // table; adding a colo also deletes every region hint's wait (hint-wait-store.ts), in
 // the same batch.
-import { parseColo, type Colo } from "./colo";
+import type { Colo } from "./colo";
 import {
-  CreatorStoreError,
-  field,
-  integerField,
-  prepareBound,
-  returnedRows,
-  stringField,
-  type SqlDatabase,
-} from "./sql-database";
+  nullableColumn,
+  requireColo,
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import { prepareBound, returnedRows, type SqlDatabase } from "./sql-database";
 import {
   prepareDeleteAllHintWaits,
   prepareHintWaitLeaseCheck,
@@ -33,21 +33,25 @@ export const CANDIDATE_SQL = {
     "INSERT INTO follow_region_hint (region_hint, added_at_ms) VALUES (?, ?) ON CONFLICT (region_hint) DO NOTHING",
 } as const;
 
+const candidateColoRow = rowDecoder({
+  colo: requireColo,
+} satisfies QueryColumns<typeof CANDIDATE_QUERIES.readColos>);
+
+const newestColoRow = rowDecoder({
+  added_at_ms: nullableColumn(requireInteger),
+} satisfies QueryColumns<typeof CANDIDATE_QUERIES.newestColoAt>);
+
+const regionHintRow = rowDecoder({
+  region_hint: requireText,
+} satisfies QueryColumns<typeof CANDIDATE_QUERIES.readRegionHints>);
+
 // The candidate colos, in the order they joined.
 export async function readCandidateColos(db: SqlDatabase): Promise<Colo[]> {
   const { results } = await prepareBound(
     db,
     CANDIDATE_QUERIES.readColos.bound({}),
   ).all();
-  return results.map((row) => {
-    const colo = parseColo(field(row, "colo"));
-    if (colo === null) {
-      throw new CreatorStoreError(
-        `colo is not a colo: ${String(field(row, "colo"))}`,
-      );
-    }
-    return colo;
-  });
+  return results.map((row) => candidateColoRow(row).colo);
 }
 
 // Adds a candidate colo while `holder` holds the pass lease, and in the same
@@ -80,9 +84,7 @@ export async function readNewestCandidateAtMs(
     CANDIDATE_QUERIES.newestColoAt.bound({}),
   ).all();
   const [row] = results;
-  return row === undefined || field(row, "added_at_ms") === null
-    ? null
-    : integerField(row, "added_at_ms");
+  return row === undefined ? null : newestColoRow(row).added_at_ms;
 }
 
 // The region hints added beyond the app's own, in the order they were added.
@@ -91,7 +93,7 @@ export async function readRegionHints(db: SqlDatabase): Promise<string[]> {
     db,
     CANDIDATE_QUERIES.readRegionHints.bound({}),
   ).all();
-  return results.map((row) => stringField(row, "region_hint"));
+  return results.map((row) => regionHintRow(row).region_hint);
 }
 
 // Adds a region hint to probe through; as idempotent as addCandidateColo.

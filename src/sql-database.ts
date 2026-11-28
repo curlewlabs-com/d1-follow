@@ -26,29 +26,6 @@ export class CreatorStoreError extends Error {
   override readonly name = "CreatorStoreError";
 }
 
-export function field(row: unknown, key: string): unknown {
-  if (typeof row !== "object" || row === null) {
-    throw new CreatorStoreError(`row is not an object: ${String(row)}`);
-  }
-  return (row as Record<string, unknown>)[key];
-}
-
-export function integerField(row: unknown, key: string): number {
-  const value = field(row, key);
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-    throw new CreatorStoreError(`${key} is not an integer: ${String(value)}`);
-  }
-  return value;
-}
-
-export function stringField(row: unknown, key: string): string {
-  const value = field(row, key);
-  if (typeof value !== "string") {
-    throw new CreatorStoreError(`${key} is not a string: ${String(value)}`);
-  }
-  return value;
-}
-
 // The rows a batch statement returned, from D1's result shape.
 export function returnedRows(result: unknown, statement: string): unknown[] {
   const rows = (result as { results?: unknown } | undefined)?.results;

@@ -3,9 +3,9 @@
 import { ledgerStatement } from "./ledger-store";
 import { MODE_CODE, type Mode } from "./mode-code";
 import { MODE_QUERIES } from "./queries/mode.generated";
+import { requireInteger, rowDecoder, type QueryColumns } from "./row-decoder";
 import {
   CreatorStoreError,
-  integerField,
   prepareBound,
   type SqlDatabase,
 } from "./sql-database";
@@ -31,16 +31,28 @@ export interface ModeTable {
   modeOf(kind: SubjectKind, code: number): Mode;
 }
 
+const modeRow = rowDecoder({
+  subject_kind: requireInteger,
+  subject_code: requireInteger,
+  mode: requireInteger,
+} satisfies QueryColumns<typeof MODE_QUERIES.readModes>);
+
+const modeChangeRow = rowDecoder({
+  at_ms: requireInteger,
+  mode: requireInteger,
+} satisfies QueryColumns<typeof MODE_QUERIES.readLaneModeChanges>);
+
 export async function readModes(db: SqlDatabase): Promise<ModeTable> {
   const { results } = await prepareBound(
     db,
     MODE_QUERIES.readModes.bound({}),
   ).all();
   const modes = new Map<string, Mode>();
-  for (const row of results) {
+  for (const raw of results) {
+    const row = modeRow(raw);
     modes.set(
-      `${integerField(row, "subject_kind")}:${integerField(row, "subject_code")}`,
-      modeField(row),
+      `${row.subject_kind}:${row.subject_code}`,
+      modeFromCode(row.mode),
     );
   }
   return {
@@ -49,8 +61,7 @@ export async function readModes(db: SqlDatabase): Promise<ModeTable> {
   };
 }
 
-function modeField(row: unknown): Mode {
-  const code = integerField(row, "mode");
+function modeFromCode(code: number): Mode {
   if (code === MODE_CODE.act) return "act";
   if (code === MODE_CODE.shadow) return "shadow";
   throw new CreatorStoreError(`mode is not a mode code: ${code}`);
@@ -77,10 +88,10 @@ export async function readLaneModeChanges(
     MODE_QUERIES.readLaneModeChanges.bound({ laneCode, limit }),
   ).all();
   return results
-    .map((row) => ({
-      atMs: integerField(row, "at_ms"),
-      mode: modeField(row),
-    }))
+    .map((raw) => {
+      const row = modeChangeRow(raw);
+      return { atMs: row.at_ms, mode: modeFromCode(row.mode) };
+    })
     .reverse();
 }
 

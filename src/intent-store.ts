@@ -5,9 +5,13 @@ import { ledgerStatement } from "./ledger-store";
 import { takeNameNumber } from "./name-counter";
 import { INTENT_QUERIES } from "./queries/intent.generated";
 import {
-  integerField,
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import {
   prepareBound,
-  stringField,
   type SqlDatabase,
   type SqlStatement,
 } from "./sql-database";
@@ -104,6 +108,13 @@ export interface OpenIntent {
   readonly atMs: number;
 }
 
+const openIntentRow = rowDecoder({
+  op_id: requireText,
+  class_code: requireInteger,
+  name: requireText,
+  at_ms: requireInteger,
+} satisfies QueryColumns<typeof INTENT_QUERIES.readOpenIntents>);
+
 // Open intents from before `beforeMs`: a pass resolves them by observing the
 // name and leaves its own creations alone.
 export async function readOpenIntents(
@@ -114,10 +125,13 @@ export async function readOpenIntents(
     db,
     INTENT_QUERIES.readOpenIntents.bound({ beforeMs }),
   ).all();
-  return results.map((row) => ({
-    opId: stringField(row, "op_id"),
-    classCode: integerField(row, "class_code"),
-    name: stringField(row, "name"),
-    atMs: integerField(row, "at_ms"),
-  }));
+  return results.map((raw) => {
+    const row = openIntentRow(raw);
+    return {
+      opId: row.op_id,
+      classCode: row.class_code,
+      name: row.name,
+      atMs: row.at_ms,
+    };
+  });
 }

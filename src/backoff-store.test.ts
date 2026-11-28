@@ -39,6 +39,15 @@ describe("backoff", () => {
     expect(await readBackoff(db)).toEqual(new Map());
   });
 
+  // SQLite can store integers that a JavaScript number cannot represent safely.
+  test("rejects a stored wait outside the safe integer range", async () => {
+    await setBackoff(db, STATELESS_CLASS, {
+      waitMs: Number.MAX_SAFE_INTEGER + 1,
+      nextAttemptAtMs: AT_MS,
+    });
+    await expect(readBackoff(db)).rejects.toThrow("wait_ms is not an integer");
+  });
+
   test("clears only the requested class's wait", async () => {
     const otherClass = STATELESS_CLASS + 1;
     const backoff = { waitMs: 3_600_000, nextAttemptAtMs: AT_MS + 3_600_000 };

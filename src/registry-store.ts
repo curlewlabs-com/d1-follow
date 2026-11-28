@@ -1,20 +1,22 @@
 // The base slot registry (schema/creator.sql's follow_slot). Its batches
 // keep a slot's identity, verification, ledger and release hold consistent.
-import { parseColo, type Colo } from "./colo";
+import type { Colo } from "./colo";
 import { prepareCloseIntent } from "./intent-store";
 import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
 import { REGISTRY_QUERIES } from "./queries/registry.generated";
+import type { LANE_TARGET_QUERIES } from "./queries/lane-target.generated";
+import type { SPARE_QUERIES } from "./queries/spare.generated";
 import { prepareReleaseHold } from "./release-store";
 import { holdIdentity, releaseIdentity } from "./slot-identity";
 import {
-  CreatorStoreError,
-  field,
-  integerField,
-  prepareBound,
-  returnedRows,
-  stringField,
-  type SqlDatabase,
-} from "./sql-database";
+  nullableColumn,
+  requireColo,
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import { prepareBound, returnedRows, type SqlDatabase } from "./sql-database";
 
 export const REGISTRY_SQL = {
   readSlots: REGISTRY_QUERIES.readSlots.sql,
@@ -50,22 +52,31 @@ export interface Slot {
   readonly verifiedAtMs: number | null;
 }
 
-export function slotFromRow(row: unknown): Slot {
-  const colo = parseColo(field(row, "colo"));
-  if (colo === null) {
-    throw new CreatorStoreError(
-      `colo is not a colo: ${String(field(row, "colo"))}`,
-    );
-  }
-  const verified = field(row, "verified_at_ms");
+const slotColumns = {
+  colo: requireColo,
+  class_code: requireInteger,
+  name: requireText,
+  object_id: requireText,
+  registered_at_ms: requireInteger,
+  verified_at_ms: nullableColumn(requireInteger),
+} satisfies QueryColumns<typeof REGISTRY_QUERIES.readSlots>;
+const slotRow = rowDecoder(
+  slotColumns satisfies QueryColumns<
+    typeof SPARE_QUERIES.readSpares,
+    typeof slotColumns
+  > &
+    QueryColumns<typeof LANE_TARGET_QUERIES.readSlotNamed, typeof slotColumns>,
+);
+
+export function slotFromRow(raw: unknown): Slot {
+  const row = slotRow(raw);
   return {
-    classCode: integerField(row, "class_code"),
-    colo,
-    name: stringField(row, "name"),
-    objectId: stringField(row, "object_id"),
-    registeredAtMs: integerField(row, "registered_at_ms"),
-    verifiedAtMs:
-      verified === null ? null : integerField(row, "verified_at_ms"),
+    classCode: row.class_code,
+    colo: row.colo,
+    name: row.name,
+    objectId: row.object_id,
+    registeredAtMs: row.registered_at_ms,
+    verifiedAtMs: row.verified_at_ms,
   };
 }
 
@@ -253,6 +264,21 @@ export async function moveSlot(
   return returnedVerification(results[1], "move's update");
 }
 
+const verifiedColumns = {
+  verified_at_ms: requireInteger,
+} satisfies QueryColumns<typeof REGISTRY_QUERIES.stampVerified>;
+const verifiedRow = rowDecoder(
+  verifiedColumns satisfies QueryColumns<
+    typeof REGISTRY_QUERIES.moveSlot,
+    typeof verifiedColumns
+  > &
+    QueryColumns<
+      typeof SPARE_QUERIES.stampSpareVerified,
+      typeof verifiedColumns
+    > &
+    QueryColumns<typeof SPARE_QUERIES.promoteSpare, typeof verifiedColumns>,
+);
+
 // The persisted stamp can be newer than the one this pass offered. Reading
 // it from the write result lets the pass judge coverage without a second query.
 export function returnedVerification(
@@ -260,5 +286,5 @@ export function returnedVerification(
   statement: string,
 ): number | null {
   const [row] = returnedRows(result, statement);
-  return row === undefined ? null : integerField(row, "verified_at_ms");
+  return row === undefined ? null : verifiedRow(row).verified_at_ms;
 }

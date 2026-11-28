@@ -36,6 +36,17 @@ describe("the modes", () => {
     );
   });
 
+  // A legacy or manually repaired database can hold an unknown integer code.
+  test("rejects a stored code without guessing its mode", async () => {
+    sqlite.run("PRAGMA ignore_check_constraints = ON");
+    sqlite
+      .query(
+        "INSERT INTO follow_mode (subject_kind, subject_code, mode, changed_at_ms) VALUES (?, ?, ?, ?)",
+      )
+      .run(1, STATELESS_CLASS, 3, AT_MS);
+    await expect(readModes(db)).rejects.toThrow("mode is not a mode code: 3");
+  });
+
   // Persisted mode and ledger rows must retain code 1 across a wire rename.
   test("stores shadow as code 1 in the mode table and ledger", async () => {
     await setMode(db, {

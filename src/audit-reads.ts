@@ -5,14 +5,18 @@
 import { parseColo, type Colo } from "./colo";
 import { AUDIT_QUERIES } from "./queries/audit.generated";
 import {
+  nullableColumn,
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import {
   CreatorStoreError,
-  field,
-  integerField,
   prepareBound,
-  stringField,
   type SqlDatabase,
 } from "./sql-database";
-import { ledgerKindField, type LedgerKind } from "./ledger-store";
+import { ledgerKindOf, type LedgerKind } from "./ledger-store";
 import { pendingFromRow, type PendingRelease } from "./release-store";
 import { slotFromRow, type Slot } from "./registry-store";
 
@@ -42,6 +46,10 @@ export interface RegistrySnapshot {
   readonly pendingReleases: readonly PendingRelease[];
 }
 
+const snapshotSourceRow = rowDecoder<{ source: number }>({
+  source: requireInteger,
+});
+
 export async function readRegistrySnapshot(
   db: SqlDatabase,
   classCode: number,
@@ -54,7 +62,7 @@ export async function readRegistrySnapshot(
   const spares: Slot[] = [];
   const pendingReleases: PendingRelease[] = [];
   for (const row of results) {
-    const source = integerField(row, "source");
+    const { source } = snapshotSourceRow(row);
     if (source === 1) {
       slots.push(auditSlotFromRow(row));
     } else if (source === 2) {
@@ -123,45 +131,60 @@ export async function readLedgerHistory(
   return results.map(ledgerHistoryFromRow);
 }
 
-function ledgerHistoryFromRow(row: unknown): LedgerHistoryEntry {
-  const kind = ledgerKindField(row);
-  const fields = {
-    atMs: auditTimestamp(integerField(row, "at_ms"), "at_ms"),
-    colo: coloField(row),
-  };
-  if (kind === "lane_changed" || kind === "mode_changed") {
-    const classCode =
-      field(row, "class_code") === null
-        ? null
-        : integerField(row, "class_code");
-    if (kind === "mode_changed" && field(row, "name") === null) {
-      return { ...fields, kind, classCode, name: null };
-    }
-    return { ...fields, kind, classCode, name: stringField(row, "name") };
+const historyColumns = {
+  kind: requireInteger,
+  at_ms: requireAuditTimestamp,
+  colo: requireAuditColo,
+  class_code: nullableColumn(requireInteger),
+  name: nullableColumn(requireText),
+} satisfies QueryColumns<typeof AUDIT_QUERIES.readLedgerHistory>;
+const { kind: kindColumn, ...historyDetails } = historyColumns;
+const historyKindRow = rowDecoder({ kind: kindColumn });
+const ledgerHistoryRow = rowDecoder(historyDetails);
+
+function ledgerHistoryFromRow(raw: unknown): LedgerHistoryEntry {
+  const kind = ledgerKindOf(historyKindRow(raw).kind);
+  const {
+    at_ms: atMs,
+    colo,
+    class_code: classCode,
+    name,
+  } = ledgerHistoryRow(raw);
+  if (kind === "mode_changed") return { kind, atMs, colo, classCode, name };
+
+  if (kind === "lane_changed") {
+    requireText(name, "name");
+    return { kind, atMs, colo, classCode, name };
   }
-  return {
-    ...fields,
-    kind,
-    classCode: integerField(row, "class_code"),
-    name: stringField(row, "name"),
-  };
+
+  requireInteger(classCode, "class_code");
+  requireText(name, "name");
+  return { kind, atMs, colo, classCode, name };
+}
+
+function requireAuditTimestamp(
+  value: unknown,
+  column: string,
+): asserts value is number {
+  requireInteger(value, column);
+  auditTimestamp(value, column);
 }
 
 // A pre-epoch record would make an object's registration appear to cover
 // traffic before the audit has evidence it was serving.
-function auditTimestamp(value: number, key: string): number {
+function auditTimestamp(value: number, key: string): void {
   if (value < 0) {
     throw new CreatorStoreError(`${key} is before the Unix epoch: ${value}`);
   }
-  return value;
 }
 
-function coloField(row: unknown): Colo | null {
-  const value = field(row, "colo");
-  if (value === null) return null;
-  const colo = parseColo(value);
-  if (colo === null) {
-    throw new CreatorStoreError(`colo is not a colo: ${JSON.stringify(value)}`);
+function requireAuditColo(
+  value: unknown,
+  column: string,
+): asserts value is Colo | null {
+  if (value !== null && parseColo(value) === null) {
+    throw new CreatorStoreError(
+      `${column} is not a colo: ${JSON.stringify(value)}`,
+    );
   }
-  return colo;
 }

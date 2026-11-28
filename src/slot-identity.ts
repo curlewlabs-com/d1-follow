@@ -6,8 +6,13 @@
 // removed by.
 import { SLOT_IDENTITY_QUERIES } from "./queries/slot-identity.generated";
 import {
+  nullableColumn,
+  requireInteger,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import {
   CreatorStoreError,
-  integerField,
   prepareBound,
   type SqlDatabase,
   type SqlStatement,
@@ -59,6 +64,18 @@ export function releaseIdentity(
   );
 }
 
+const registeredClassRow = rowDecoder({
+  class_code: requireInteger,
+} satisfies QueryColumns<typeof SLOT_IDENTITY_QUERIES.readRegisteredClass>);
+
+const placementRow = rowDecoder<{
+  class_code: number;
+  unregistered_at_ms: number | null;
+}>({
+  class_code: requireInteger,
+  unregistered_at_ms: nullableColumn(requireInteger),
+});
+
 // Reports current registration only. A removed registration can still have a
 // release hold; a mutation receiver needs readPlacementClaim.
 export async function registeredClassOf(
@@ -70,7 +87,7 @@ export async function registeredClassOf(
     SLOT_IDENTITY_QUERIES.readRegisteredClass.bound({ name }),
   ).all();
   const [row] = results;
-  return row === undefined ? null : integerField(row, "class_code");
+  return row === undefined ? null : registeredClassRow(row).class_code;
 }
 
 export type PlacementClaim =
@@ -95,12 +112,9 @@ export async function readPlacementClaim(
   if (row === undefined) return null;
   if (results.length !== 1)
     throw new CreatorStoreError("conflicting placement claims for " + name);
-  const classCode = integerField(row, "class_code");
-  if ((row as Record<string, unknown>)["unregistered_at_ms"] === null)
-    return { kind: "registered", classCode };
-  return {
-    kind: "pending_release",
-    classCode,
-    unregisteredAtMs: integerField(row, "unregistered_at_ms"),
-  };
+  const { class_code: classCode, unregistered_at_ms: unregisteredAtMs } =
+    placementRow(row);
+  return unregisteredAtMs === null
+    ? { kind: "registered", classCode }
+    : { kind: "pending_release", classCode, unregisteredAtMs };
 }
