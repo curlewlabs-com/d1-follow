@@ -2,7 +2,7 @@
 // (schema/creator.sql's follow_colo and follow_region_hint): the colos it keeps
 // a slot of each class in, and the region hints it probes through beyond the
 // app's own. Nothing else in the creator database reads or writes either
-// table; adding a colo also deletes every hint's wait (hint-wait-store.ts), in
+// table; adding a colo also deletes every region hint's wait (hint-wait-store.ts), in
 // the same batch.
 import { parseColo, type Colo } from "./colo";
 import {
@@ -16,9 +16,9 @@ import {
 import { HINT_WAIT_SQL } from "./hint-wait-store";
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 
-// Every statement this module runs, for the query-plan test
-// (query-plans.test.ts) beside CREATOR_SQL's. Each table holds a row per colo or hint Cloudflare places
-// objects in, so a full read is a handful of rows.
+// Every statement this module runs, for query-plans.test.ts. Each table
+// holds a row per colo or region hint Cloudflare places objects in, so a full
+// read stays bounded by the placement roster.
 export const CANDIDATE_SQL = {
   readColos: "SELECT colo FROM follow_colo ORDER BY added_at_ms, colo",
   newestColoAt: "SELECT MAX(added_at_ms) AS added_at_ms FROM follow_colo",
@@ -44,10 +44,10 @@ export async function readCandidateColos(db: SqlDatabase): Promise<Colo[]> {
 }
 
 // Adds a candidate colo while `holder` holds the pass lease, and in the same
-// batch deletes every hint's wait: a colo nobody knew Cloudflare places objects
-// in says the hints have more to teach. Adding one already there changes
+// batch deletes every region hint's wait: a colo nobody knew Cloudflare places objects
+// in says the region hints have more to teach. Adding one already there changes
 // nothing but the waits. False when `holder` does not hold the lease, and
-// nothing was written: like every write of the hints' waits, it acts only for
+// nothing was written: like every write of the region hints' waits, it acts only for
 // the pass that holds the lease.
 export async function addCandidateColo(
   db: SqlDatabase,
@@ -63,7 +63,7 @@ export async function addCandidateColo(
   return returnedRows(results[2], "colo add's lease check").length > 0;
 }
 
-// When the newest candidate colo joined, or null with none: a hint's wait set
+// When the newest candidate colo joined, or null with none: a region hint's wait set
 // before then was set by a round that did not know of that colo.
 export async function readNewestCandidateAtMs(
   db: SqlDatabase,
@@ -75,7 +75,7 @@ export async function readNewestCandidateAtMs(
     : integerField(row, "added_at_ms");
 }
 
-// The hints added beyond the app's own, in the order they were added.
+// The region hints added beyond the app's own, in the order they were added.
 export async function readRegionHints(db: SqlDatabase): Promise<string[]> {
   const { results } = await db.prepare(CANDIDATE_SQL.readRegionHints).all();
   return results.map((row) => stringField(row, "region_hint"));

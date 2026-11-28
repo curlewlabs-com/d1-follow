@@ -5,7 +5,7 @@ import {
   admit,
   handoffColo,
   LANE_HANDOFF_THRESHOLD,
-  LANE_RUN_MAX_GAP_MS,
+  LANE_RUN_MAX_IDLE_MS,
   nextLaneRun,
   NO_RUN,
   type LaneRun,
@@ -88,10 +88,10 @@ describe("the lane's run", () => {
     const run = runOf([apart(MIA), apart(MIA)]);
     const lastAtMs = T0_MS + MINUTE_MS;
     expect(
-      nextLaneRun(run, apart(MIA), lastAtMs + LANE_RUN_MAX_GAP_MS).count,
+      nextLaneRun(run, apart(MIA), lastAtMs + LANE_RUN_MAX_IDLE_MS).count,
     ).toBe(3);
     expect(
-      nextLaneRun(run, apart(MIA), lastAtMs + LANE_RUN_MAX_GAP_MS + 1).count,
+      nextLaneRun(run, apart(MIA), lastAtMs + LANE_RUN_MAX_IDLE_MS + 1).count,
     ).toBe(1);
   });
 

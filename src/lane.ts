@@ -59,7 +59,7 @@ export const LANE_HANDOFF_THRESHOLD = 5;
 
 // A run whose last observation is older than this starts again: in between,
 // the primary was free to move away and back unseen.
-export const LANE_RUN_MAX_GAP_MS = 2 * 60 * 60 * 1000;
+export const LANE_RUN_MAX_IDLE_MS = 2 * 60 * 60 * 1000;
 
 // The least time the creator lets an object sit out of the registry before it
 // releases it, whatever its class's own delay. A handoff validates its target
@@ -88,14 +88,14 @@ export function nextLaneRun(
     case "beside":
       return NO_RUN;
     case "apart": {
-      const gapMs = run.lastAtMs === null ? null : nowMs - run.lastAtMs;
+      const idleMs = run.lastAtMs === null ? null : nowMs - run.lastAtMs;
       // A last observation stamped after now means it and now came from
       // different clocks, so the run cannot be judged and starts again.
       const continues =
         run.colo === placement.primary &&
-        gapMs !== null &&
-        gapMs >= 0 &&
-        gapMs <= LANE_RUN_MAX_GAP_MS;
+        idleMs !== null &&
+        idleMs >= 0 &&
+        idleMs <= LANE_RUN_MAX_IDLE_MS;
       return {
         colo: placement.primary,
         count: continues ? run.count + 1 : 1,
@@ -106,8 +106,8 @@ export function nextLaneRun(
 }
 
 // The colo the lane should hand off to once its run has reached the
-// threshold, or null. Handing off also needs a verified slot of the lane's
-// class there, which the caller looks up.
+// threshold, or null. The caller checks that the lane is in act and looks up
+// a trusted slot of its class there before swapping the lane record.
 export function handoffColo(run: LaneRun): Colo | null {
   return run.colo !== null && run.count >= LANE_HANDOFF_THRESHOLD
     ? run.colo

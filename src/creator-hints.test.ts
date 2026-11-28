@@ -1,4 +1,4 @@
-// How the pass paces its probes through each region hint: in the hint's
+// How the pass paces its probes through each region hint: in the region hint's
 // rounds, whose wait doubles while they teach nothing; on every pass while the
 // class has a gap; and every wait ended by a colo that joins the candidates. In the world creator-test-harness.ts sets up, with hourly passes
 // and a cap of a day.
@@ -28,7 +28,7 @@ let world: CreatorWorld;
 let cls: ScriptedClass;
 
 // The class keeps its one slot in ORD, where the primary is and where every
-// probe lands, so it has no gap and probes only in the hints' rounds.
+// probe lands, so it has no gap and probes only in the region hints' rounds.
 beforeEach(async () => {
   world = await CreatorWorld.open();
   await world.act();
@@ -83,7 +83,7 @@ const waits = async (): Promise<HintWait[]> =>
 // `landings`; its slot in ORD is seeded, and it acts unless `mode` says not.
 async function worker(
   landings: Colo[],
-  mode: "act" | "observe" = "act",
+  mode: "act" | "shadow" = "act",
 ): Promise<ScriptedClass> {
   const base = scriptedClass(landings);
   const other: ScriptedClass = {
@@ -116,9 +116,9 @@ async function worker(
 }
 
 describe("rounds", () => {
-  // A hint whose probes keep landing where the creator already has slots
+  // A region hint whose probes keep landing where the creator already has slots
   // waits longer each round, from a single skipped pass up to the cap, so a
-  // steady day costs about one round per hint.
+  // steady day costs about one round per region hint.
   test("doubles a hint's wait each round that taught nothing, up to the cap", async () => {
     const rounds: number[] = [];
     for (let hour = 0; hour <= 80; hour++) {
@@ -132,7 +132,7 @@ describe("rounds", () => {
   });
 
   // Between rounds the pass probes through nothing, but its report still
-  // lists the hints the creator holds, and its log says when the next round
+  // lists the region hints the creator holds, and its log says when the next round
   // is due.
   test("probes through no waiting hint for a class with no gap", async () => {
     await at(0);
@@ -200,7 +200,7 @@ describe("rounds", () => {
 
   // One class's probe that answers with no colo, beside another's that
   // answers from a known colo: the round taught nothing, and its wait
-  // doubles. A class behind an open attempt adds nothing to the round.
+  // doubles. A class behind an open intent adds nothing to the round.
   test("doubles the wait on a usable answer beside one with no colo", async () => {
     const other = await worker([ORD]);
     const nowhere: ScriptedClass = {
@@ -213,8 +213,8 @@ describe("rounds", () => {
   });
 
   // The risk this guards: a colo learned partway through a pass opening the
-  // waiting hints for the classes after it but not those before, so classes
-  // are paced unalike in one pass. Which hints are in their round is read
+  // waiting region hints for the classes after it but not those before, so classes
+  // are paced unalike in one pass. Which region hints are in their round is read
   // once; the learned colo still deletes every wait for the next pass.
   test("keeps the pass's rounds as they began when a class learns a colo", async () => {
     seedHint("weur");
@@ -227,26 +227,26 @@ describe("rounds", () => {
     expect(await waits()).toEqual([]);
   });
 
-  // Observe mode makes no probe and writes no wait; it says what it would probe
+  // Shadow makes no probe and writes no wait; it says what it would probe
   // through. The class beside it that acts makes the round.
-  test("lets a class in observe mode beside one that acts leave the round to it", async () => {
-    const observed = await worker([ORD], "observe");
+  test("lets a class in shadow beside one that acts leave the round to it", async () => {
+    const observed = await worker([ORD], "shadow");
     const round = await at(0, [cls, observed]);
     expect(round.spent.map((o) => o.classCode)).toEqual([SCHEDULER]);
     expect(round.wouldCreate).toEqual([WORKER]);
     expect(world.lines).toContain(
-      "[follow] worker observe - would probe through enam",
+      "[follow] worker shadow - would probe through enam",
     );
     expect(await waits()).toEqual([wait("enam", 2, 2)]);
 
     const waiting = await at(1, [cls, observed]);
     expect(world.lines).toContain(
-      "[follow] worker observe - would probe through no hint",
+      "[follow] worker shadow - would probe through no region hint",
     );
     expect(waiting.wouldCreate).toEqual([]);
   });
 
-  // The app's own hint is whatever its configuration says, and the pass hands
+  // The app's own region hint is whatever its configuration says, and the pass hands
   // it to the app's calls as it is, so its wait is kept under that same key.
   test("keeps the wait of an app hint in the form the app gives it", async () => {
     world.clock = T0_MS;
@@ -256,10 +256,10 @@ describe("rounds", () => {
     expect(await waits()).toEqual([wait("ENAM", 2, 2), wait("enam", 2, 2)]);
   });
 
-  // A class with attempts open creates nothing until they resolve, so its
-  // forecast in observe mode says so and does not count it as one that would
+  // A class with open intents creates nothing until they resolve, so its
+  // forecast in shadow says so and does not count it as one that would
   // create.
-  test("forecasts a class in observe mode behind open attempts as conditional", async () => {
+  test("forecasts a class in shadow behind open intents as conditional", async () => {
     world.creator
       .query(
         "INSERT INTO follow_open_intent (op_id, class_code, name, at_ms) VALUES ('op-open', ?, 'scheduler-test-enam-9', ?)",
@@ -268,14 +268,14 @@ describe("rounds", () => {
     await setMode(world.handle(), {
       kind: "class",
       code: SCHEDULER,
-      mode: "observe",
+      mode: "shadow",
       opId: "dry",
       atMs: T0_MS,
     });
     const report = await at(0);
     expect(report.wouldCreate).toEqual([]);
     expect(world.lines).toContain(
-      "[follow] scheduler observe - would resolve its open attempts first, then probe through enam",
+      "[follow] scheduler shadow - would resolve its open intents first, then probe through enam",
     );
   });
 
@@ -309,39 +309,39 @@ describe("rounds", () => {
     ]);
   });
 
-  // With every class in observe mode nothing is probed, so a round passes
+  // With every class in shadow nothing is probed, so a round passes
   // with no probe and doubles no wait.
-  test("doubles no wait in a pass where every class is in observe mode", async () => {
+  test("doubles no wait in a pass where every class is in shadow", async () => {
     seedWait(wait("enam", 4, 0));
     await setMode(world.handle(), {
       kind: "class",
       code: SCHEDULER,
-      mode: "observe",
-      opId: "observe",
+      mode: "shadow",
+      opId: "shadow",
       atMs: T0_MS,
     });
     const report = await at(0);
     expect(report.regionHintsProbed).toEqual([]);
     expect(report.wouldCreate).toEqual([SCHEDULER]);
     expect(world.lines).toContain(
-      "[follow] scheduler observe - would probe through enam",
+      "[follow] scheduler shadow - would probe through enam",
     );
     expect(await waits()).toEqual([wait("enam", 4, 0)]);
   });
 
   // The creator's own records stay current in either mode: a registered
   // slot's colo joins the candidates in a pass in which no class acts, and,
-  // as any added colo does, ends every hint's wait, so the waits never stand
+  // as any added colo does, ends every region hint's wait, so the waits never stand
   // on rounds that did not know of it.
-  test("ends every wait on a colo added in a pass where every class is in observe mode", async () => {
+  test("ends every wait on a colo added in a pass where every class is in shadow", async () => {
     seedWait(wait("enam", 4, 3));
     await world.seed("scheduler-den", DEN, T0_MS);
     cls.where.set("scheduler-den", DEN);
     await setMode(world.handle(), {
       kind: "class",
       code: SCHEDULER,
-      mode: "observe",
-      opId: "observe",
+      mode: "shadow",
+      opId: "shadow",
       atMs: T0_MS,
     });
     const observed = await at(0);
@@ -353,28 +353,28 @@ describe("rounds", () => {
     expect(await waits()).toEqual([]);
   });
 
-  // The risk this guards: a wait the pass cannot trust standing through
-  // every pass a class spends in observe mode, so the class's first acting
+  // The risk this guards: an invalid wait standing through
+  // every pass a class spends in shadow, so the class's first acting
   // pass is held back by it. It is dropped whatever the mode.
-  test("drops a wait it cannot trust in a pass where every class is in observe mode", async () => {
+  test("drops an invalid wait in a pass where every class is in shadow", async () => {
     seedWait(wait("enam", 48, 1));
     await setMode(world.handle(), {
       kind: "class",
       code: SCHEDULER,
-      mode: "observe",
-      opId: "observe",
+      mode: "shadow",
+      opId: "shadow",
       atMs: T0_MS,
     });
     await at(0);
     expect(await waits()).toEqual([]);
     expect(world.lines).toContain(
-      "[follow] region hint enam's wait cannot be trusted - deleted",
+      "[follow] region hint enam's wait is invalid - deleted",
     );
   });
 
-  // The risk this guards: a wait of a hint the creator no longer probes
-  // through, such as an app hint the configuration has since changed,
-  // standing until that hint comes back and then holding back its first
+  // The risk this guards: a wait of a region hint the creator no longer probes
+  // through, such as an app region hint the configuration has since changed,
+  // standing until that region hint comes back and then holding back its first
   // round. A pass deletes it, in either mode.
   test("deletes the wait of a hint the creator no longer holds", async () => {
     seedWait(wait("wnam", 4, 3));
@@ -386,15 +386,15 @@ describe("rounds", () => {
   });
 
   // The same stale wait would otherwise outlast every pass a class spends in
-  // observe mode, and hold back that hint's first round if it comes back
+  // shadow, and hold back that region hint's first round if it comes back
   // before a class acts. It is deleted whatever the mode.
-  test("deletes the wait of a hint the creator no longer holds in a pass where every class is in observe mode", async () => {
+  test("deletes the wait of a hint the creator no longer holds in a pass where every class is in shadow", async () => {
     seedWait(wait("wnam", 4, 3));
     await setMode(world.handle(), {
       kind: "class",
       code: SCHEDULER,
-      mode: "observe",
-      opId: "observe",
+      mode: "shadow",
+      opId: "shadow",
       atMs: T0_MS,
     });
     await at(0);
@@ -404,8 +404,8 @@ describe("rounds", () => {
     );
   });
 
-  // A hint the primary's region has just named has no wait, so its first
-  // pass is a round, whatever the other hints' waits.
+  // A region hint the primary's region has just named has no wait, so its first
+  // pass is a round, whatever the other region hints' waits.
   test("probes through a hint just added on its first pass", async () => {
     seedWait(wait("enam", 4, 3));
     world.candidate(AMS, T0_MS - 48 * HOUR_MS);
@@ -484,8 +484,8 @@ describe("a cap lowered to one pass and raised again", () => {
 
 describe("a cap lowered while no class can probe", () => {
   // A wait longer than a lowered cap is dropped by a pass in which no class
-  // can probe, here one whose open attempt keeps it from probing, so raising
-  // the cap again once the attempt resolves does not revive the old wait.
+  // can probe, here one whose open intent keeps it from probing, so raising
+  // the cap again once the intent resolves does not revive the old wait.
   test("drops the wait, and the restored cap starts from none", async () => {
     const lost: ScriptedClass = {
       ...cls,
@@ -507,7 +507,7 @@ describe("a cap lowered while no class can probe", () => {
   });
 });
 
-describe("a wait the pass cannot trust", () => {
+describe("an invalid wait", () => {
   // The risk this guards: a cap since lowered, a clock that ran backward or a
   // hand edit leaves a wait that would hold the probes back for as long as it
   // says. It is dropped and the round runs.
@@ -531,7 +531,7 @@ describe("a wait the pass cannot trust", () => {
     await at(0, [nowhere]);
     expect(await waits()).toEqual([]);
     expect(world.lines).toContain(
-      "[follow] region hint enam's wait cannot be trusted - deleted",
+      "[follow] region hint enam's wait is invalid - deleted",
     );
   });
 });
@@ -541,8 +541,8 @@ describe("a new colo", () => {
     seedHint("weur");
   });
 
-  // Somewhere new says the hints have more to teach, so a probe landing in a
-  // colo no creation had reached ends every hint's wait, and the pass that
+  // Somewhere new says the region hints have more to teach, so a probe landing in a
+  // colo no creation had reached ends every region hint's wait, and the pass that
   // learned it writes none, though its other rounds taught nothing.
   test("from a probe ends every hint's wait", async () => {
     seedWait(wait("enam", 4, 0));
@@ -565,7 +565,7 @@ describe("a new colo", () => {
     const learning = scriptedClass([ORD], { enam: [ORD, DEN], weur: [ORD] });
     learning.where.set("scheduler-ord", ORD);
     const report = await world.pass(learning, {
-      attemptsPerClassPerPass: 1,
+      budgetPerClassPerPass: 1,
       laneCodes: [],
     });
     expect(report.learnedColos).toEqual([DEN]);
@@ -595,7 +595,7 @@ describe("a new colo", () => {
   });
 
   // The risk this guards: a pass that stops between adding the colo and
-  // deleting the waits, leaving the hints waiting after a probe found
+  // deleting the waits, leaving the region hints waiting after a probe found
   // somewhere new. Both are one batch, so a pass that loses its lease right
   // after learning leaves no wait standing.
   test("leaves no wait standing when the pass stops right after learning it", async () => {
@@ -717,14 +717,14 @@ describe("fenced by the lease", () => {
 });
 
 describe("a gap", () => {
-  // A class with a gap probes through every hint on every pass, as it did
-  // before the hints were paced, whatever their waits. Those probes are no
+  // A class with a gap probes through every region hint on every pass, as it did
+  // before the region hints were paced, whatever their waits. Those probes are no
   // round: they leave the wait as it was.
   test("probes through a waiting hint without moving its wait", async () => {
     seedWait(wait("enam", 4, 3));
     world.primary = { colo: MIA, region: "ENAM" };
     const report = await world.pass(cls, {
-      attemptsPerClassPerPass: 0,
+      budgetPerClassPerPass: 0,
       laneCodes: [],
     });
     expect(report.regionHintsProbed).toEqual(["enam"]);
@@ -733,7 +733,7 @@ describe("a gap", () => {
   });
 
   // The gap is read as the pass stands before each probe, so a probe that
-  // fills the class's last gap sends no more probes through hints outside
+  // fills the class's last gap sends no more probes through region hints outside
   // their rounds.
   test("probes no further outside the rounds once a probe fills the last gap", async () => {
     seedHint("weur");
@@ -763,30 +763,30 @@ describe("a gap", () => {
     expect(await waits()).toEqual([wait("enam", 4, 3)]);
   });
 
-  // A class in observe mode with a gap would probe through every hint, and
+  // A class in shadow with a gap would probe through every region hint, and
   // says so, beside one that acts with none, which probes only in the rounds.
-  test("in observe mode, would probe through every hint", async () => {
+  test("in shadow, would probe through every hint", async () => {
     seedWait(wait("enam", 4, 3));
     world.candidate(IAD, T0_MS - 48 * HOUR_MS);
     await world.seed("scheduler-iad", IAD, T0_MS);
     cls.where.set("scheduler-iad", IAD);
-    const observed = await worker([ORD], "observe");
+    const observed = await worker([ORD], "shadow");
     const report = await at(0, [cls, observed]);
     expect(report.regionHintsProbed).toEqual([]);
     expect(report.wouldCreate).toEqual([WORKER]);
     expect(world.lines).toContain(
-      "[follow] worker observe - would probe through enam",
+      "[follow] worker shadow - would probe through enam",
     );
   });
 });
 
 // Rule P5 of the pacing: no state of the creator costs more than the build
-// before the hints were paced. The risk this guards is the pacing reaching a
+// before the region hints were paced. The risk this guards is the pacing reaching a
 // class with a gap, which it must not slow, or a class with none spending
 // more than its rounds.
 describe("the bound", () => {
   // With a gap beside the primary that no creation fills, every pass probes
-  // through every hint and attempts the gap on the doubling wait, as that
+  // through every region hint and attempts the gap on the doubling wait, as that
   // build did: the names each pass takes are its, hour by hour.
   test("with a gap, makes the creations the unpaced loop makes", async () => {
     seedHint("weur");
@@ -800,7 +800,7 @@ describe("the bound", () => {
     expect(taken).toEqual([6, 2, 6, 2, 2, 2, 6, 2, 2, 2, 2, 2, 2, 2, 6]);
   });
 
-  // With no gap, a pass makes only the probes of the hints in their round,
+  // With no gap, a pass makes only the probes of the region hints in their round,
   // and no attempt.
   test("with none, makes only the probes of the hints in their round", async () => {
     seedHint("weur");

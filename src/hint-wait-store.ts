@@ -1,7 +1,7 @@
 // The region hints' waits (schema/creator.sql's follow_hint_wait): for each
-// hint whose last round of probes taught nothing, how long it waits and when
-// its next round is due. creator-hints.ts decides what a wait makes due; the
-// batch that adds a candidate colo deletes every wait (candidate-store.ts).
+// region hint whose last round of probes taught nothing, how long it waits and
+// when its next round is due. creator-hints.ts decides what a wait makes due;
+// the batch that adds a candidate colo deletes every wait (candidate-store.ts).
 import {
   integerField,
   returnedRows,
@@ -42,8 +42,8 @@ export async function readHintWaits(db: SqlDatabase): Promise<HintWait[]> {
   }));
 }
 
-// Writes a hint's wait while `holder` holds the pass lease; false when it does
-// not, and nothing was written.
+// Writes a region hint's wait while `holder` holds the pass lease; false when
+// it does not, and nothing was written.
 export async function writeHintWait(
   db: SqlDatabase,
   wait: HintWait,
@@ -56,9 +56,9 @@ export async function writeHintWait(
   return results.length > 0;
 }
 
-// Deletes a hint's wait while `holder` holds the pass lease; false when it does
-// not, and the wait is left to the pass that holds it. A wait already gone
-// reads as deleted.
+// Deletes a region hint's wait while `holder` holds the pass lease; false when
+// it does not, and the wait is left to the pass that holds it. A wait already
+// gone reads as deleted.
 export async function deleteHintWait(
   db: SqlDatabase,
   regionHint: string,

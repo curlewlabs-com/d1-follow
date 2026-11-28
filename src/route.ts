@@ -14,8 +14,8 @@ export interface RouteSlot {
 }
 
 export type RouteDecision =
-  // Hand the request to `to` with a hop count of one, and answer with its
-  // answer, hinting its name.
+  // In act and outside the cooldown, hand the request to `to` with a hop count
+  // of one and return its answer with a routing hint.
   | { readonly kind: "forward"; readonly to: RouteSlot }
   // Serve the request here. `gap` is the primary's colo when the primary is
   // apart and the trusted-slot lookup returns null there, for the app to report.
@@ -30,7 +30,7 @@ export interface RouteInput {
   // bounces between objects.
   readonly hop: number;
   // The trusted slot of the object's class in `colo`, or null. Apply trust.ts's
-  // rule at lookup time so a response hint reflects when it was selected.
+  // rule at lookup time so the routing hint reflects when it was selected.
   readonly slotIn: (colo: Colo) => RouteSlot | null;
 }
 
@@ -57,7 +57,8 @@ export function routeRequest(input: RouteInput): RouteDecision {
 // The name an answer hints its caller toward, from the observation the
 // request's own D1 results left: the slot beside the primary when the primary
 // is apart from this object, or null. A caller that caches it goes there
-// directly next time, so the app checks forwardCoolingDown before hinting.
+// directly next time, so the app checks the forwarding mode and
+// forwardCoolingDown before sending the routing hint.
 export function hintAfter(input: Omit<RouteInput, "hop">): string | null {
   const decision = routeRequest({ ...input, hop: 0 });
   return decision.kind === "forward" ? decision.to.name : null;
@@ -72,10 +73,11 @@ export const ROUTE_REGISTRY_GAP_RETRY_MS = 60 * 1000;
 // How long an object serves requests itself after a forward fails. A forward
 // that fails cannot be served here, since the slot may have run it, so without
 // this one dead slot would fail every request sent its way for as long as the
-// registry still calls it verified. With it, each object fails what it has in
-// flight and serves apart, slow rather than down, then tries the slot again when
-// this passes, so a slot that stays dead costs a batch per object per cooldown
-// until the registry drops it. A failed request's caller retries into the window.
+// lookup still finds it trusted. With it, each object fails what it has in
+// flight and serves apart, slow rather than down, then tries the slot again
+// when this passes, so a slot that stays dead costs a batch per object per
+// cooldown until the registry drops it. A failed request's caller retries into
+// the window.
 export const ROUTE_FORWARD_COOLDOWN_MS = 60 * 1000;
 
 // Whether a forward that failed at `failedAtMs` still holds this object back. A

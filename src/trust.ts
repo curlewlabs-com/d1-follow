@@ -41,7 +41,7 @@ export function trustedAt(
 }
 
 // The exclusive end of a row's verification window. Standby callers use
-// readVerifiedStandby's expiresAtMs, which also accounts for the release hold
+// readTrustedStandby's expiresAtMs, which also accounts for the release hold
 // and the verification of a hinted base. Throws if the deadline cannot be
 // represented as an exact, nonnegative integer millisecond value.
 export function trustedUntilMs(

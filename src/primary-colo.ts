@@ -33,15 +33,15 @@ export function primaryColoOf(meta: unknown): Colo | null {
     : null;
 }
 
-// The regions D1 runs a database in, by their location hints
+// The regions D1 runs a database in, by their location region hints
 // (https://developers.cloudflare.com/d1/configuration/data-location/), each of
-// which is also a Durable Object location hint
+// which is also a Durable Object location region hint
 // (https://developers.cloudflare.com/durable-objects/reference/data-location/).
 // D1 names a result's region by the same code in upper case: `ENAM` on results
 // a primary in ORD served, and `WEUR` in the example result on the page linked
-// at the top of this file. These and the app's own hint are the only hints a
-// creator probes through, so an app can keep a name form for objects it births
-// by hand that no creation can produce.
+// at the top of this file. These and the app's own region hint are the only
+// region hints a creator probes through, so an app can keep a name form for
+// objects it births by hand that no creation can produce.
 export const D1_REGION_HINTS: readonly string[] = [
   "wnam",
   "enam",
@@ -54,7 +54,7 @@ export const D1_REGION_HINTS: readonly string[] = [
 // Where a primary-served result says the primary is.
 export interface PrimaryPlacement {
   readonly colo: Colo;
-  // The location hint for the region the primary runs in, from the result's
+  // The location region hint for the region the primary runs in, from the result's
   // documented `served_by_region`, or null when that names no region D1 runs
   // databases in.
   readonly regionHint: string | null;

@@ -21,7 +21,7 @@ import { LANE_TARGET_SQL } from "./lane-target-store";
 import { PASS_LEASE_SQL } from "./pass-lease";
 import { SLOT_IDENTITY_SQL } from "./slot-identity";
 import { SPARE_SQL } from "./spare-store";
-import { STANDBY_SQL } from "./verified-standby";
+import { STANDBY_SQL } from "./trusted-standby";
 
 // The gate's batches contain only EXPLAIN reads. Run them in order outside a
 // transaction because sqlite-test-handle.ts's transactional batch hits SQLITE_BUSY.

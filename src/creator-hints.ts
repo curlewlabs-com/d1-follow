@@ -1,20 +1,20 @@
 // When a pass probes through each region hint for every class (README
-// sec."Pacing the probes"): read from the hint's wait (hint-wait-store.ts) and
-// the cap, CreatorConfig.maxBackoffMs. A hint with no wait, or one whose wait
+// sec."Pacing the probes"): read from the region hint's wait (hint-wait-store.ts) and
+// the cap, CreatorConfig.maxBackoffMs. A region hint with no wait, or one whose wait
 // has passed, is in its round; a round that taught nothing doubles the wait,
 // from a single skipped pass up to the cap.
 import type { HintWait } from "./hint-wait-store";
 import { passReading, type PassClock } from "./pass-clock";
 
 export interface HintPacing {
-  // True when the pass's probes through the hint are a round.
+  // True when the pass's probes through the region hint are a round.
   readonly round: boolean;
-  // Why, for the pass's log: no wait; a wait the pass cannot trust, dropped;
+  // Why, for the pass's log: no wait; an invalid wait, dropped;
   // a wait that has passed; one still running.
-  readonly reason: "none" | "untrusted" | "due" | "waiting";
-  // The wait the next one doubles, when the pass can trust it.
+  readonly reason: "none" | "invalid" | "due" | "waiting";
+  // The wait the next one doubles, when it is valid.
   readonly waitMs: number | null;
-  // While the hint waits, the earliest start of a pass that is its round.
+  // While the region hint waits, the earliest start of a pass that is its round.
   readonly dueAtMs: number | null;
 }
 
@@ -24,18 +24,18 @@ function pacesNothing(at: PassClock): boolean {
   return passReading(at.capMs, at.passIntervalMs) <= at.passIntervalMs;
 }
 
-// What `wait` makes of the hint in the pass that began at `at.passStartMs`.
+// What `wait` makes of the region hint in the pass that began at `at.passStartMs`.
 // A wait longer than the cap, or due further ahead than its own length, is a
-// cap since lowered, a clock that ran backward or a hand edit; trusting it
+// cap since lowered, a clock that ran backward or a hand edit; keeping it
 // could hold the probes back for as long as it says, so it is dropped. So is
-// a wait set before `learnedAtMs`, when the newest candidate colo joined: the
+// a wait set before `newestCandidateAtMs`, when the newest candidate colo joined: the
 // round that set it did not know of that colo, as when an older build, which
 // keeps no waits, added the colo and ended none.
 // Under a cap that paces nothing every pass is a round.
 export function paceHint(
   wait: HintWait | undefined,
   at: PassClock,
-  learnedAtMs: number | null,
+  newestCandidateAtMs: number | null,
 ): HintPacing {
   if (wait === undefined) {
     return { round: true, reason: "none", waitMs: null, dueAtMs: null };
@@ -43,9 +43,10 @@ export function paceHint(
   if (
     wait.waitMs > at.capMs ||
     wait.dueAtMs - at.passStartMs > wait.waitMs ||
-    (learnedAtMs !== null && wait.dueAtMs - wait.waitMs < learnedAtMs)
+    (newestCandidateAtMs !== null &&
+      wait.dueAtMs - wait.waitMs < newestCandidateAtMs)
   ) {
-    return { round: true, reason: "untrusted", waitMs: null, dueAtMs: null };
+    return { round: true, reason: "invalid", waitMs: null, dueAtMs: null };
   }
   if (pacesNothing(at)) {
     return { round: true, reason: "due", waitMs: null, dueAtMs: null };
@@ -57,7 +58,7 @@ export function paceHint(
 }
 
 // The wait a round that taught nothing sets: twice the one it doubles, or two
-// passes for a hint that had none, so the first wait skips a single pass; at
+// passes for a region hint that had none, so the first wait skips a single pass; at
 // most the cap. Null under a cap that paces nothing, so no wait is written.
 export function nextHintWait(
   regionHint: string,
