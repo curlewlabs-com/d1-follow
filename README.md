@@ -160,8 +160,8 @@ against the creator's database and `registryReadDue` to decide when to read it
 again. A `forward` decision means calling that slot with a hop count of one and
 returning its answer, with its name as the hint. For a request served here, pass
 the same lookup to `hintAfter` and evaluate `trustedAt` when selecting the hint.
-After a failed forward, `forwardCoolingDown` keeps the object serving locally
-for `ROUTE_FORWARD_COOLDOWN_MS`.
+Check `forwardCoolingDown` before forwarding and again before selecting a hint.
+While it is true, serve locally and omit the hint.
 
 ### Hold a singleton lane
 
@@ -291,10 +291,10 @@ already made:
   it hands the request to that slot with a hop count of one and returns the
   slot's answer, with the slot's name as the hint.
 - **Serve**: otherwise it serves the request. If the request's own D1 results
-  put the primary in another colo, `hintAfter` uses the same lookup as
-  forwarding, with `trustedAt` evaluated when selecting the hint. If the lookup
-  finds no trusted slot, the answer carries no hint and the object reports the
-  gap.
+  put the primary in another colo and `forwardCoolingDown` is false, `hintAfter`
+  uses the same lookup as forwarding, with `trustedAt` evaluated when selecting
+  the hint. If the lookup finds no trusted slot, the answer carries no hint and
+  the object reports the gap.
 - **Never twice**: a request whose hop count is one is served where it lands,
   even by a slot that finds itself away from the primary too, so no request
   bounces between objects.

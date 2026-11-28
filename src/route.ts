@@ -18,7 +18,7 @@ export type RouteDecision =
   // answer, hinting its name.
   | { readonly kind: "forward"; readonly to: RouteSlot }
   // Serve the request here. `gap` is the primary's colo when the primary is
-  // apart and the registry copy holds no slot there, for the app to report.
+  // apart and the trusted-slot lookup returns null there, for the app to report.
   | { readonly kind: "serve"; readonly gap: Colo | null };
 
 export interface RouteInput {
@@ -30,7 +30,7 @@ export interface RouteInput {
   // bounces between objects.
   readonly hop: number;
   // The trusted slot of the object's class in `colo`, or null. Apply trust.ts's
-  // rule at lookup time so forwarding and response hints use their own clocks.
+  // rule at lookup time so a response hint reflects when it was selected.
   readonly slotIn: (colo: Colo) => RouteSlot | null;
 }
 
@@ -57,15 +57,15 @@ export function routeRequest(input: RouteInput): RouteDecision {
 // The name an answer hints its caller toward, from the observation the
 // request's own D1 results left: the slot beside the primary when the primary
 // is apart from this object, or null. A caller that caches it goes there
-// directly next time.
+// directly next time, so the app checks forwardCoolingDown before hinting.
 export function hintAfter(input: Omit<RouteInput, "hop">): string | null {
   const decision = routeRequest({ ...input, hop: 0 });
   return decision.kind === "forward" ? decision.to.name : null;
 }
 
 // How long an object's registry copy serves before it is read again, and how
-// soon it is read again while the primary's colo has no slot in it, so a slot
-// the creator has just made is used within a minute.
+// soon it is read again after a lookup reports a gap, so the object's copy
+// can pick up a slot the creator has just made or verified.
 export const ROUTE_REGISTRY_MAX_AGE_MS = 10 * 60 * 1000;
 export const ROUTE_REGISTRY_GAP_RETRY_MS = 60 * 1000;
 
@@ -98,7 +98,7 @@ export function forwardCoolingDown(input: {
 export function registryReadDue(input: {
   readonly lastReadAtMs: number | null;
   readonly nowMs: number;
-  // True when the primary is apart and the copy holds no slot in its colo.
+  // True when the primary is apart and its trusted-slot lookup returns null.
   readonly gap: boolean;
 }): boolean {
   if (input.lastReadAtMs === null) {
