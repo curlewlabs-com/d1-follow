@@ -5,6 +5,7 @@
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Colo } from "./colo";
+import { AUDIT_SQL, readLedgerHistory } from "./audit-reads";
 import { takeCensus } from "./census";
 import { sqliteHandle } from "./sqlite-test-handle";
 import { readSlotNamed, readSlotsIn } from "./lane-target-store";
@@ -261,12 +262,14 @@ describe("the registry", () => {
       opId: "b",
       atMs: AT_MS + 5,
     });
-    await stampVerified(db, {
-      name: "slot-01",
-      colo: ORD,
-      opId: "c",
-      atMs: AT_MS + 2,
-    });
+    expect(
+      await stampVerified(db, {
+        name: "slot-01",
+        colo: ORD,
+        opId: "c",
+        atMs: AT_MS + 2,
+      }),
+    ).toBe(AT_MS + 5);
     expect((await readSlots(db))[0]?.verifiedAtMs).toBe(AT_MS + 5);
   });
 
@@ -278,7 +281,7 @@ describe("the registry", () => {
     await registerSlot(db, read, { opId: "a", kind: "created" });
     expect(
       await moveSlot(db, read, { colo: ORD, atMs: AT_MS + 5, opId: "m" }),
-    ).toBe(true);
+    ).toBe(AT_MS + 5);
     expect(
       await stampVerified(db, {
         name: "lane-slot-03",
@@ -286,7 +289,7 @@ describe("the registry", () => {
         opId: "stale",
         atMs: AT_MS + 6,
       }),
-    ).toBe(false);
+    ).toBeNull();
     expect(await readSlotNamed(db, "lane-slot-03")).toMatchObject({
       colo: ORD,
       verifiedAtMs: AT_MS + 5,
@@ -299,7 +302,7 @@ describe("the registry", () => {
         opId: "fresh",
         atMs: AT_MS + 7,
       }),
-    ).toBe(true);
+    ).toBe(AT_MS + 7);
   });
 
   // A lane hands off to its class's slot in the colo its run points at; a
@@ -424,7 +427,7 @@ describe("the registry", () => {
     });
     expect(
       await moveSlot(db, read, { colo: IAD, atMs: AT_MS + 7, opId: "m2" }),
-    ).toBe(false);
+    ).toBeNull();
     expect(ledger().map((row) => row["op_id"])).toEqual(["a", "b", "v"]);
     expect((await readSlotNamed(db, "lane-slot-03"))?.colo).toBe(MIA);
   });
@@ -816,5 +819,51 @@ describe("the release read's plan", () => {
       "SEARCH follow_release_pending USING INDEX follow_release_pending_due (class_code=?)",
     ]);
     expect(details.filter((detail) => /TEMP B-TREE/.test(detail))).toEqual([]);
+  });
+});
+
+describe("the registry snapshot's plan", () => {
+  // The audit reads a class's registry on every run, so each of its tables is
+  // searched by the class, never walked.
+  test("searches each table by its class", () => {
+    const plan = sqlite
+      .query(`EXPLAIN QUERY PLAN ${AUDIT_SQL.readRegistrySnapshot}`)
+      .all() as { detail: string }[];
+    const details = plan.map((step) => step.detail);
+    expect(details.filter((detail) => /^SCAN /.test(detail))).toEqual([]);
+    for (const table of [
+      "follow_slot",
+      "follow_spare",
+      "follow_release_pending",
+    ]) {
+      expect(
+        details.filter((detail) =>
+          new RegExp(`^SEARCH ${table} USING .*\\(class_code=\\?\\)`).test(
+            detail,
+          ),
+        ),
+      ).toHaveLength(1);
+    }
+  });
+});
+
+describe("the ledger history's plan", () => {
+  // Sorting would visit every ledger row for the object before applying LIMIT.
+  test("reads the object's index range in order", () => {
+    const plan = sqlite
+      .query(`EXPLAIN QUERY PLAN ${AUDIT_SQL.readLedgerHistory}`)
+      .all() as { detail: string }[];
+    const details = plan.map((step) => step.detail);
+    expect(details).toContain(
+      "SEARCH follow_ledger USING INDEX follow_ledger_by_object (object_id=?)",
+    );
+    expect(details.filter((detail) => /TEMP B-TREE/.test(detail))).toEqual([]);
+  });
+
+  test("rejects a history read on a schema that would scan the ledger", async () => {
+    sqlite.run("DROP INDEX follow_ledger_by_object");
+    await expect(readLedgerHistory(db, "id-slot-01", 2)).rejects.toThrow(
+      "no such index",
+    );
   });
 });
