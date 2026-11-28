@@ -30,9 +30,6 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test --no-install --timeout $(bun --no-install src/test-timeout.ts) src"
   },
-  "dependencies": {
-    "@curlewlabs-com/d1-typed-query": "https://github.com/curlewlabs-com/d1-typed-query/releases/download/v0.5.0/curlewlabs-com-d1-typed-query-0.5.0.tgz"
-  },
   "devDependencies": {
     "@curlewlabs-com/d1-query-plan-gate": "https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz",
     "@types/bun": "1.4.4",

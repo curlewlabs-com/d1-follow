@@ -917,10 +917,9 @@ bun run test
 ```
 
 An app passes in its own `fetch`, its D1 result metadata and its clock. The
-package pins d1-typed-query for typed query support. The tests run the store's
-statements against real SQLite (`bun:sqlite`) and hold SQLite's plan for each to
-the rules sec."Schema changes" states, with d1-query-plan-gate, a development
-dependency only.
+tests run the store's statements against real SQLite (`bun:sqlite`) and hold
+SQLite's plan for each to the rules sec."Schema changes" states, with
+d1-query-plan-gate, a development dependency only.
 
 **Nothing here may depend on an app.** The tsconfig's `rootDir` makes the
 typecheck refuse any source file the program reaches outside `src/`.
