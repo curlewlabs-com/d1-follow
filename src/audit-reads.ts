@@ -3,10 +3,12 @@
 // of tables the package owns, so their statements and plans live here rather
 // than in the app.
 import { parseColo, type Colo } from "./colo";
+import { AUDIT_QUERIES } from "./queries/audit.generated";
 import {
   CreatorStoreError,
   field,
   integerField,
+  prepareBound,
   stringField,
   type SqlDatabase,
 } from "./sql-database";
@@ -19,7 +21,8 @@ import { slotFromRow, type Slot } from "./registry-store";
 export const AUDIT_SQL = {
   // One statement over the three tables, so a promotion or an unregister that
   // commits between two reads cannot hide an object from all of them, or show
-  // it in two. Each branch seeks its table's class index.
+  // it in two. Each branch seeks its table's class index using the same
+  // SQLite parameter, which the freezer cannot share across arms.
   readRegistrySnapshot:
     "SELECT 1 AS source, class_code, colo, name, object_id, registered_at_ms, verified_at_ms, NULL AS unregistered_at_ms FROM follow_slot WHERE class_code = ?1 " +
     "UNION ALL SELECT 2, class_code, colo, name, object_id, registered_at_ms, verified_at_ms, NULL FROM follow_spare WHERE class_code = ?1 " +
@@ -28,8 +31,7 @@ export const AUDIT_SQL = {
   // rows by id, so the LIMIT bounds the entries the read visits. A filter on
   // kind here would let the read walk past every row it discards. Require the
   // index so an older database without it fails the read before a table scan.
-  readLedgerHistory:
-    "SELECT kind, at_ms, class_code, name, colo FROM follow_ledger INDEXED BY follow_ledger_by_object WHERE object_id = ? ORDER BY id LIMIT ?",
+  readLedgerHistory: AUDIT_QUERIES.readLedgerHistory.sql,
 } as const;
 
 // A class's registry at one instant: its base slots, its spares, and the
@@ -114,10 +116,10 @@ export async function readLedgerHistory(
   if (!Number.isSafeInteger(limit) || limit < 0) {
     throw new RangeError("ledger history requires a nonnegative integer limit");
   }
-  const { results } = await db
-    .prepare(AUDIT_SQL.readLedgerHistory)
-    .bind(objectId, limit)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    AUDIT_QUERIES.readLedgerHistory.bound({ objectId, limit }),
+  ).all();
   return results.map(ledgerHistoryFromRow);
 }
 
