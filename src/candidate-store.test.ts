@@ -30,10 +30,10 @@ async function leased(): Promise<CreatorWorld> {
   return world;
 }
 
-// A colo or hint can be written again by a later pass, or a hint by a pass
-// that lost its lease. The order each joined is the order a pass reports them
-// in, so a second write must keep the first one's place rather than move or
-// repeat it.
+// A colo or region hint can be written again by a later pass, or a region hint
+// by a pass that lost its lease. The order each joined is the order a pass
+// reports them in, so a second write must keep the first one's place rather
+// than move or repeat it.
 test("a colo or hint added twice keeps its first place", async () => {
   const db = (await leased()).handle();
   await addCandidateColo(db, ORD, T0_MS + 2, HOLDER);
@@ -48,9 +48,10 @@ test("a colo or hint added twice keeps its first place", async () => {
   expect(await readRegionHints(db)).toEqual(["weur", "wnam"]);
 });
 
-// A new colo says the hints have more to teach, so its add ends every hint's
-// wait in the same batch: a pass that stopped between the two would otherwise
-// leave a hint waiting a day after its probe found somewhere new.
+// A new colo says the region hints have more to teach, so its add ends every
+// region hint's wait in the same batch: a pass that stopped between the two
+// would otherwise leave a region hint waiting a day after its probe found
+// somewhere new.
 test("adding a colo deletes every hint's wait in its batch", async () => {
   const db = (await leased()).handle();
   for (const regionHint of ["enam", "weur"]) {

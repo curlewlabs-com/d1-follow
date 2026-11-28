@@ -371,8 +371,9 @@ describe("the spares", () => {
     expect(await readSpares(db)).toEqual([]);
   });
 
-  // A created spare is its attempt's outcome and closes it; a seeded one is an
-  // object already serving, so it leaves an attempt under the same op id open.
+  // A created spare is its creation's outcome and closes its intent; a seeded
+  // one is an object already serving, so it leaves an intent under the same op
+  // id open.
   // A stranded intent would keep the class from creating again.
   test.each<["created" | "seeded", string[]]>([
     ["created", []],

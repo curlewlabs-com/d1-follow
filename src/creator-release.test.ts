@@ -150,7 +150,7 @@ describe("releasing", () => {
     expect(cls.releasedNames).toEqual([]);
   });
 
-  test("in observe mode, only says it would release", async () => {
+  test("in shadow, only says it would release", async () => {
     const cls = scriptedClass([]);
     await world.seed("scheduler-old", ORD, T0_MS - HOUR_MS);
     cls.where.set("scheduler-old", IAD);
@@ -185,15 +185,15 @@ describe("release retries", () => {
       await world.seed(`scheduler-old-${n}`, colo, T0_MS - HOUR_MS);
       cls.where.set(`scheduler-old-${n}`, IAD);
     }
-    await world.pass(failing, { attemptsPerClassPerPass: 2 });
+    await world.pass(failing, { budgetPerClassPerPass: 2 });
     expect(calls).toBe(0);
     world.clock += LANE_HANDOFF_SETTLE_MS;
-    await world.pass(failing, { attemptsPerClassPerPass: 2 });
+    await world.pass(failing, { budgetPerClassPerPass: 2 });
     expect(calls).toBe(2);
 
     calls = 0;
     world.clock += HOUR_MS;
-    await world.pass(failing, { attemptsPerClassPerPass: 2 });
+    await world.pass(failing, { budgetPerClassPerPass: 2 });
     expect(calls).toBe(2);
     expect(
       world.creator
@@ -203,16 +203,16 @@ describe("release retries", () => {
   });
 
   // Releases that keep failing must not take the whole budget every pass: one
-  // not yet attempted goes ahead of them, or it would wait for ever.
-  test("tries a release not yet attempted before retrying a failing one", async () => {
+  // not yet tried goes ahead of them, or it would wait for ever.
+  test("tries a release not yet tried before retrying a failing one", async () => {
     await world.act();
     const cls = scriptedClass([ORD, ORD]);
     const stuck = new Set(["scheduler-old-1", "scheduler-old-2"]);
-    let attempted: string[] = [];
+    let tried: string[] = [];
     const flaky: CreatorClass = {
       ...cls,
       release: async (name) => {
-        attempted.push(name);
+        tried.push(name);
         if (stuck.has(name)) throw new Error("release refused");
       },
     };
@@ -228,13 +228,13 @@ describe("release retries", () => {
           T0_MS - (4 - n) * HOUR_MS,
         );
     }
-    await world.pass(flaky, { attemptsPerClassPerPass: 2 });
-    expect(attempted).toEqual(["scheduler-old-1", "scheduler-old-2"]);
+    await world.pass(flaky, { budgetPerClassPerPass: 2 });
+    expect(tried).toEqual(["scheduler-old-1", "scheduler-old-2"]);
 
-    attempted = [];
+    tried = [];
     world.clock += HOUR_MS;
-    const next = await world.pass(flaky, { attemptsPerClassPerPass: 2 });
-    expect(attempted).toEqual(["scheduler-old-3", "scheduler-old-1"]);
+    const next = await world.pass(flaky, { budgetPerClassPerPass: 2 });
+    expect(tried).toEqual(["scheduler-old-3", "scheduler-old-1"]);
     expect(next.released.map((o) => o.name)).toEqual(["scheduler-old-3"]);
   });
 });
@@ -262,7 +262,7 @@ describe("the release read", () => {
     const report = await world.pass(
       cls,
       {
-        attemptsPerClassPerPass: 2,
+        budgetPerClassPerPass: 2,
         protectedNames: new Set(["scheduler-old-1"]),
       },
       (query, rows) => {

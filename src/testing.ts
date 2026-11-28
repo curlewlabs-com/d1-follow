@@ -32,5 +32,5 @@ export async function stampSpareVerified(
 // its row counters determine the cost of each creator pass.
 export const CREATOR_SQL = {
   readReleaseDue: creatorSql.readReleaseDue,
-  stampReleaseAttempt: creatorSql.stampReleaseAttempt,
+  stampReleaseTried: creatorSql.stampReleaseTried,
 } as const;

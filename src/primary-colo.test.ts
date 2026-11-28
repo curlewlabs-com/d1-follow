@@ -62,9 +62,9 @@ describe("primaryColoOf", () => {
 });
 
 describe("primaryPlacementOf", () => {
-  // The creator probes through the hint this names once the primary is seen
-  // outside the regions it already probes, so the region has to map onto a
-  // hint a creation can name.
+  // The creator probes through the region hint this names once the primary is
+  // seen outside the regions it already probes, so the region has to map onto a
+  // region hint a creation can name.
   test("names the location hint for the primary's region", () => {
     expect(
       primaryPlacementOf({
@@ -75,8 +75,9 @@ describe("primaryPlacementOf", () => {
     ).toEqual({ colo: "AMS" as Colo, region: "WEUR", regionHint: "weur" });
   });
 
-  // A region D1 does not run databases in, or a value of another shape, is
-  // no hint: probing through a guessed one would spend creations for nothing.
+  // A region D1 does not run databases in, or a value of another shape, is no
+  // region hint: probing through a guessed one would spend creations for
+  // nothing.
   test("a region that is no D1 region names no hint", () => {
     for (const region of ["MARS", "SAM", "", 7, null, undefined]) {
       expect(

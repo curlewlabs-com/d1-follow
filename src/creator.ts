@@ -1,14 +1,14 @@
 // The creator's pass (README sec."The creator: making and keeping slots"): one
-// run of the loop that keeps a verified object of each class in each candidate
+// run of the loop that keeps a trusted slot of each class in each candidate
 // colo. It reads where the app's primary is, observes the registered slots,
-// resolves attempts whose answers were lost, probes through each region hint
-// in the hint's round, or through every hint while the class has a gap, fills
-// a gap beside the primary, releases what the release rule allows, copies the
-// app's lane changes into the ledger, and reports the gaps.
+// resolves open intents, probes through each region hint in its round or
+// through every region hint while the class has a gap, attempts to fill the
+// primary's gap, releases what the release rule allows, copies lane changes
+// into the ledger, and reports the gaps.
 //
 // The app supplies each class's calls and names and the databases; this owns
 // the decisions and their records. Observing and recording run in either mode.
-// Creating and releasing objects run only in act mode, and observe mode logs
+// Creating and releasing objects run only in act mode, and shadow logs
 // what they would do.
 import { readLaneChangesAfter, readLaneHolders } from "./app-lane-reads";
 import type { Colo } from "./colo";
@@ -70,7 +70,7 @@ export interface CreatorClass {
   // colo (README sec."Spare slots in a table of their own").
   readonly spares: number;
   // The app's observe call on a name, which never changes the object. With a
-  // hint, a name that does not exist yet is born through it. Resolves what the
+  // region hint, a name that does not exist yet is born through it. Resolves what the
   // object answered; rejects when the call itself failed.
   readonly observe: (
     name: string,
@@ -119,19 +119,19 @@ export interface ObserveResult {
 export interface CreatorConfig {
   readonly classes: readonly CreatorClass[];
   // The app's own region hint, which the pass probes through in its rounds. A
-  // hint for each region the app's primary is later seen in joins it, and
-  // stays.
+  // region hint for each region the app's primary is later seen in joins it
+  // and stays.
   readonly regionHint: string;
-  // Each class's attempts per pass beyond its probes, shared between resolving
-  // attempts whose answers were lost and filling a gap in the primary's colo;
-  // releases take the same bound. The cost bound is sized from it.
-  readonly attemptsPerClassPerPass: number;
+  // Each class's budget beyond its probes, shared between resolving open intents
+  // and making attempts at the gap in the primary's colo.
+  // Releases take the same bound. The cost bound is sized from it.
+  readonly budgetPerClassPerPass: number;
   // The time between passes, the creator's cron period.
   readonly passIntervalMs: number;
   // The cap on the creator's pacing (README sec."Pacing the attempts" and
   // sec."Pacing the probes"): the longest a class waits between passes that
-  // attempt the primary's gap, and the longest wait between a hint's rounds of
-  // probes.
+  // attempt the primary's gap, and the longest wait between rounds of probes
+  // through a region hint.
   readonly maxBackoffMs: number;
   // The verified window: a slot or a spare is trusted while its last
   // verification is inside it (trust.ts), and one that cannot answer for
@@ -179,10 +179,10 @@ export interface CreatorPassReport {
   // Each is probed through in its rounds, so a pass may probe through fewer of
   // them (regionHintsProbed).
   readonly regionHints: readonly string[];
-  // Hints this pass added because the primary was seen in their region.
+  // Region hints this pass added because the primary was seen in their region.
   readonly regionHintsAdded: readonly string[];
   // The region hints a class that acts probed through this pass, in
-  // regionHints' order; what observe mode would probe through is in its log.
+  // regionHints' order; what shadow would probe through is in its log.
   readonly regionHintsProbed: readonly string[];
   // The colos the pass judged its gaps over: every candidate colo, and the
   // primary's colo while it is no candidate.
@@ -200,19 +200,19 @@ export interface CreatorPassReport {
   readonly sparesUnregistered: readonly ReportedObject[];
   readonly sparesCreated: readonly ReportedObject[];
   readonly sparesPromoted: readonly ReportedObject[];
-  // Each class with fewer verified spares in the primary's colo than it keeps,
+  // Each class with fewer trusted spares in the primary's colo than it keeps,
   // after the pass.
   readonly spareGaps: readonly {
     readonly classCode: number;
     readonly colo: Colo;
   }[];
-  // Each class's candidate colos with no verified slot, after the pass.
+  // Each class's candidate colos with no trusted slot, after the pass.
   readonly gaps: readonly { readonly classCode: number; readonly colo: Colo }[];
   readonly created: readonly ReportedObject[];
   readonly spent: readonly ReportedObject[];
   readonly released: readonly ReportedObject[];
   readonly laneChangesCopied: number;
-  // What observe mode would have done: each class in observe mode that would
+  // What shadow would have done: each class in shadow that would
   // have made a creation this pass, a probe or an attempt, and each name it
   // would have resolved or released.
   readonly wouldCreate: readonly number[];
@@ -477,7 +477,7 @@ async function runLeasedPass(
   const changed = new Set<number>();
 
   // Every call to an object that acts goes through here: a creation, a
-  // placement, a release, and the observe that resolves an attempt, whose
+  // placement, a release, and the observe that resolves an open intent, whose
   // answer the pass acts on. A call can outlast the lease, and another pass
   // may hold it by the time the call answers or fails, so the lease is
   // checked again either way before anything about the call is logged or
@@ -601,7 +601,7 @@ async function runLeasedPass(
     await learn(colo);
     // A lease lost during the call leaves the placed object alone: emptying it
     // could undo the pass now holding the lease, which may already have kept
-    // it. The attempt stays open, and resolving it keeps or empties the object.
+    // it. The intent stays open, and resolving it keeps or empties the object.
     await call(() => cls.place(name, colo, deadline()));
     const atMs = deps.now();
     const slot: Slot = {
@@ -689,19 +689,18 @@ async function runLeasedPass(
       `[follow] ${cls.label} name ${name} spent - answered from ${colo ?? "nowhere"}`,
     );
   };
-  // Each class's attempts this pass beyond its probes, resolutions of old ones
-  // and attempts at the primary's gap together, so the calls a pass makes stay
-  // at the bound the cost is sized from however many attempts are open.
+  // Each class's budget covers both resolving open intents and attempting the
+  // primary's gap, so lost creation replies cannot raise the cost bound.
   const budget = new Map(
-    config.classes.map((c) => [c.code, config.attemptsPerClassPerPass]),
+    config.classes.map((c) => [c.code, config.budgetPerClassPerPass]),
   );
-  // A class with an attempt still open after resolving starts no new one this
-  // pass, so an outage that keeps attempts open cannot grow their number.
+  // A class with an intent still open after resolving starts no new one this
+  // pass, so an outage that keeps intents open cannot grow their number.
   const unresolved = new Set<number>();
 
-  // Resolve attempts from earlier passes whose answers were lost, by asking
-  // the name where it is now. Read whole: only creation opens an attempt, and
-  // only in a pass that left none of the class's earlier attempts unresolved,
+  // Resolve open intents from earlier passes, by asking
+  // the name where it is now. Read whole: only creation opens an intent, and
+  // only in a pass that left none of the class's earlier intents unresolved,
   // so no class has more open than one pass's probes and attempts.
   for (const intent of await readOpenIntents(db, passStartMs)) {
     const cls = classOf.get(intent.classCode);
@@ -709,11 +708,11 @@ async function runLeasedPass(
       continue;
     }
     if (modes.modeOf("class", cls.code) !== "act") {
-      // Resolving acts on the object, so a class back in observe mode leaves
-      // its attempts open until it acts again.
+      // Resolving acts on the object, so a class back in shadow leaves
+      // its intents open until it acts again.
       unresolved.add(cls.code);
       report.wouldRelease.push(intent.name);
-      log(`[follow] ${cls.label} observe - would resolve ${intent.name}`);
+      log(`[follow] ${cls.label} shadow - would resolve ${intent.name}`);
       continue;
     }
     const left = budget.get(cls.code) ?? 0;
@@ -742,8 +741,8 @@ async function runLeasedPass(
         await call(() => cls.release(intent.name, deadline()));
         await spend(cls, intent.name, colo, intent.opId);
       } else {
-        // Refused: the attempt stays open, and the class makes no new ones
-        // until it resolves, as for any attempt this pass cannot resolve.
+        // Refused: the intent stays open, and the class makes no new ones
+        // until it resolves, as for any open intent this pass cannot resolve.
         unresolved.add(cls.code);
       }
     } catch (error) {
@@ -753,16 +752,16 @@ async function runLeasedPass(
     }
   }
 
-  // Probe through each region hint in its round, and through every hint while
-  // the class has a gap (creator-hints.ts): a probe that lands where the class
+  // Probe through each region hint in its round, and through every region hint
+  // while the class has a gap. A probe that lands where the class
   // has no slot becomes its slot there, and one landing in a new colo is how
   // the colo is learned. Most land beside a slot the class has and are spent. A
-  // class with an earlier attempt this pass could not resolve makes no
-  // creation, probes included, so an outage cannot grow the open attempts past
+  // class with an earlier intent this pass could not resolve makes no
+  // creation, probes included, so an outage cannot grow the open intents past
   // one pass's worth; a pass's own failures do not stop its remaining
   // creations. A gap in the primary's colo also gets the attempts left in the
-  // class's budget, through the hint for the primary's region when the primary
-  // names one, backing off while they find nothing to fill there.
+  // class's budget, through the region hint for the primary's region when it
+  // has one. Attempts back off while they find nothing to fill there.
   const backoffs = await readBackoff(db);
   // Classes whose backoff this loop settled, so the sweep after it leaves them.
   const settled = new Set<number>();
@@ -774,11 +773,11 @@ async function runLeasedPass(
   const waits = new Map(
     (await readHintWaits(db)).map((wait) => [wait.regionHint, wait]),
   );
-  const learnedAtMs = await readNewestCandidateAtMs(db);
+  const newestCandidateAtMs = await readNewestCandidateAtMs(db);
   const hintPacing = new Map(
     regionHints.map((hint) => [
       hint,
-      paceHint(waits.get(hint), clock, learnedAtMs),
+      paceHint(waits.get(hint), clock, newestCandidateAtMs),
     ]),
   );
   for (const [hint, pacing] of hintPacing) {
@@ -788,12 +787,12 @@ async function runLeasedPass(
       );
     }
   }
-  // Which hints are in their round is read once, as the probes begin, so
+  // Which region hints are in their round is read once, as the probes begin, so
   // every class this pass is paced alike. A colo learned during the pass
   // deletes every wait, so the next pass's rounds open for all of them.
   const inRound = (hint: string): boolean =>
     hintPacing.get(hint)?.round ?? true;
-  // Each hint a probe through it gave a usable answer: a colo, with its
+  // Each region hint a probe through it gave a usable answer: a colo, with its
   // outcome recorded. A probe left open, or one that answered with no colo,
   // counts for nothing. An answer from a colo that was no candidate added the
   // colo, which ends every wait (candidates.addedAny).
@@ -826,9 +825,9 @@ async function runLeasedPass(
     const backoff = backoffs.get(cls.code);
     const backoffOver =
       backoff === undefined || passStartMs >= backoff.nextAttemptAtMs;
-    // Only a hint the primary's own region names is attempted through: a
+    // Only a region hint the primary's own region names is attempted through: a
     // region that names none would leave the attempts a guess, spending them
-    // for nothing and setting a wait the right hint would then sit out.
+    // for nothing and setting a backoff that would delay the next attempt.
     const primaryHint = primary?.regionHint ?? null;
     if (modes.modeOf("class", cls.code) !== "act") {
       const hints = regionHints.filter(probes);
@@ -840,27 +839,25 @@ async function runLeasedPass(
         (budget.get(cls.code) ?? 0) > 0
           ? primary.colo
           : null;
-      // A class with attempts open creates nothing until they resolve, so
+      // A class with open intents creates nothing until they resolve, so
       // what it would create is a forecast on that, and it is not counted.
       const held = unresolved.has(cls.code);
       if (!held && (hints.length > 0 || dueIn !== null)) {
         report.wouldCreate.push(cls.code);
       }
       log(
-        `[follow] ${cls.label} observe - would ${held ? "resolve its open attempts first, then " : ""}probe through ${hints.length > 0 ? hints.join(",") : "no hint"}${dueIn === null ? "" : ` and attempt the gap in ${dueIn}`}`,
+        `[follow] ${cls.label} shadow - would ${held ? "resolve its open intents first, then " : ""}probe through ${hints.length > 0 ? hints.join(",") : "no region hint"}${dueIn === null ? "" : ` and attempt the gap in ${dueIn}`}`,
       );
       continue;
     }
     if (unresolved.has(cls.code)) {
-      log(
-        `[follow] ${cls.label} has attempts still open - no new attempts this pass`,
-      );
+      log(`[follow] ${cls.label} has open intents - no creation this pass`);
       continue;
     }
     // Makes one creation through `regionHint`, and resolves the colo it
     // answered from, or null when it answered with none, its answer was lost
     // or its outcome was not recorded; `dispatched` runs as the call is made.
-    const attempt = async (
+    const createThrough = async (
       regionHint: string,
       dispatched?: () => void,
     ): Promise<Colo | null> => {
@@ -896,7 +893,7 @@ async function runLeasedPass(
     };
     for (const regionHint of regionHints) {
       if (!probes(regionHint)) continue;
-      const answer = await attempt(regionHint, () => {
+      const answer = await createThrough(regionHint, () => {
         reportProbed(regionHint);
       });
       if (answer !== null) usable.add(regionHint);
@@ -906,10 +903,10 @@ async function runLeasedPass(
       const attempts = budget.get(cls.code) ?? 0;
       for (let i = 0; i < attempts && primaryGap(); i++) {
         attempted = true;
-        await attempt(primaryHint);
+        await createThrough(primaryHint);
       }
     }
-    // The wait belongs to a gap in the primary's colo. A pass that finds the
+    // The backoff belongs to a gap in the primary's colo. A pass that finds the
     // class a slot there, or that gained or lost it a slot anywhere, starts it
     // over; one that could not read where the primary is leaves it as it is.
     settled.add(cls.code);
@@ -928,9 +925,9 @@ async function runLeasedPass(
   }
 
   // A round with a usable answer, every one from a colo already a candidate,
-  // doubles its hint's wait; a round with none leaves the wait as it was.
-  // Probes through a hint outside its round were made only for a gap, and are
-  // no round, so they move no wait. A wait the pass could not trust is
+  // doubles its region hint's wait; a round with none leaves the wait as it was.
+  // Probes through a region hint outside its round were made only for a gap, and are
+  // no round, so they move no wait. An invalid wait is
   // dropped, in either mode. A pass that added a colo deleted every wait in
   // the batch that added it, and writes none. Each write is guarded on the
   // lease, so a pass that lost it cannot put back a wait the next pass
@@ -945,16 +942,15 @@ async function runLeasedPass(
       log(
         `[follow] region hint ${hint}'s round taught nothing - its next round is a pass from ${new Date(passReading(wait.dueAtMs, config.passIntervalMs)).toISOString()}`,
       );
-    } else if (pacing.reason === "untrusted") {
+    } else if (pacing.reason === "invalid") {
       if (!(await deleteHintWait(db, hint, fence.holder))) {
         throw new LeaseLost();
       }
-      log(`[follow] region hint ${hint}'s wait cannot be trusted - deleted`);
+      log(`[follow] region hint ${hint}'s wait is invalid - deleted`);
     }
   }
-  // A wait of a hint the creator no longer holds, such as an app hint its
-  // configuration has since changed, would stand untouched until the hint
-  // came back, and then hold back that hint's first round, so it is deleted.
+  // A wait for a retired region hint would hold back its first round if the
+  // app brings that region hint back.
   for (const hint of candidates.addedAny ? [] : waits.keys()) {
     if (hintPacing.has(hint)) continue;
     if (!(await deleteHintWait(db, hint, fence.holder))) throw new LeaseLost();
@@ -964,7 +960,7 @@ async function runLeasedPass(
   }
 
   // Release what has been out of the registry long enough and holds no lane.
-  // Each class reads only its due releases, at most the attempts bound, so a
+  // Each class reads only its due releases, at most its budget, so a
   // backlog costs a pass no more reads, calls or ledger rows than that.
   const keepList = [...(await keepNames())];
   for (const cls of config.classes) {
@@ -973,12 +969,12 @@ async function runLeasedPass(
       unregisteredByMs:
         passStartMs - Math.max(cls.releaseAfterMs, LANE_HANDOFF_SETTLE_MS),
       keep: keepList,
-      limit: config.attemptsPerClassPerPass,
+      limit: config.budgetPerClassPerPass,
     });
     for (const pending of due) {
       if (modes.modeOf("class", cls.code) !== "act") {
         report.wouldRelease.push(pending.name);
-        log(`[follow] ${cls.label} observe - would release ${pending.name}`);
+        log(`[follow] ${cls.label} shadow - would release ${pending.name}`);
         continue;
       }
       // Waiting in the release queue, but a call to it failed this pass and
@@ -1038,16 +1034,16 @@ async function runLeasedPass(
 
   // Both gap reports use one time so an earlier stamp that expires during
   // this pass cannot make its final coverage look healthy.
-  const verifiedNow = new Map<number, Set<Colo>>();
+  const trustedColos = new Map<number, Set<Colo>>();
   const endMs = deps.now();
   const covers = (slot: Slot): boolean =>
     !unconfirmedStamps.has(slot.name) &&
     trustedAt(slot, endMs, config.verifiedMaxAgeMs);
   for (const slot of registry.values()) {
     if (covers(slot)) {
-      const colos = verifiedNow.get(slot.classCode) ?? new Set<Colo>();
+      const colos = trustedColos.get(slot.classCode) ?? new Set<Colo>();
       colos.add(slot.colo);
-      verifiedNow.set(slot.classCode, colos);
+      trustedColos.set(slot.classCode, colos);
     }
   }
   const ready = new Map<number, number>();
@@ -1060,16 +1056,16 @@ async function runLeasedPass(
   report.candidateColos.push(...judged);
   for (const cls of config.classes) {
     for (const colo of judged) {
-      if (!(verifiedNow.get(cls.code)?.has(colo) ?? false)) {
+      if (!(trustedColos.get(cls.code)?.has(colo) ?? false)) {
         report.gaps.push({ classCode: cls.code, colo });
-        log(`[follow] ${cls.label} gap - no verified slot in ${colo}`);
+        log(`[follow] ${cls.label} gap - no trusted slot in ${colo}`);
       }
     }
     const spareCount = ready.get(cls.code) ?? 0;
     if (primary !== null && spareCount < cls.spares) {
       report.spareGaps.push({ classCode: cls.code, colo: primary.colo });
       log(
-        `[follow] ${cls.label} spare gap - ${spareCount} of ${cls.spares} verified in ${primary.colo}`,
+        `[follow] ${cls.label} spare gap - ${spareCount} of ${cls.spares} trusted in ${primary.colo}`,
       );
     }
   }

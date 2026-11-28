@@ -67,13 +67,13 @@ CREATE TABLE IF NOT EXISTS follow_name_counter (
   last_number INTEGER NOT NULL CHECK (last_number >= 0)
 ) STRICT;
 
--- One row per class or lane that has left observe mode. A missing row reads as
--- observe mode, so nothing acts until a mode is set.
+-- One row per class or lane that has left shadow. A missing row reads as
+-- shadow, so nothing acts until a mode is set.
 CREATE TABLE IF NOT EXISTS follow_mode (
   -- 1 a class, 2 a lane.
   subject_kind INTEGER NOT NULL CHECK (subject_kind IN (1, 2)),
   subject_code INTEGER NOT NULL CHECK (subject_code > 0),
-  -- 1 observe, 2 act.
+  -- 1 shadow, 2 act.
   mode INTEGER NOT NULL CHECK (mode IN (1, 2)),
   changed_at_ms INTEGER NOT NULL,
   PRIMARY KEY (subject_kind, subject_code)
@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS follow_ledger (
   lane_seq INTEGER CHECK (lane_seq IS NULL OR lane_seq >= 1),
   from_name TEXT CHECK (from_name IS NULL OR length(from_name) > 0),
   changed_by INTEGER CHECK (changed_by IS NULL OR changed_by IN (1, 2, 3)),
-  -- A mode change's new mode, under class_code or lane_code: 1 observe, 2 act.
+  -- A mode change's new mode, under class_code or lane_code: 1 shadow, 2 act.
   mode INTEGER CHECK (mode IS NULL OR mode IN (1, 2)),
   detail TEXT,
   CHECK (
@@ -164,7 +164,7 @@ CREATE INDEX IF NOT EXISTS follow_release_pending_due
   ON follow_release_pending (class_code, attempted_at_ms, unregistered_at_ms);
 
 -- The colos the creator keeps a slot of each class in (README sec."The creator:
--- making and keeping slots"): each colo a creation attempt has landed in, and
+-- making and keeping slots"): each colo a creation has landed in, and
 -- each colo a slot was registered in, from the pass that first saw it. Passes
 -- never remove a colo.
 CREATE TABLE IF NOT EXISTS follow_colo (
@@ -183,16 +183,15 @@ CREATE TABLE IF NOT EXISTS follow_region_hint (
 ) STRICT;
 
 -- Each region hint's wait before its next round of probes (README sec."Pacing
--- the probes"), keyed by the hint. A hint with no row is probed through by
--- every class on every pass. A round whose probes all land in colos already
--- candidates doubles the wait, up to the cap; a creation that lands in a new
--- colo deletes every row in the batch that adds the colo.
+-- the probes"). The creator uses this table to pace classes in act that have
+-- resolved their open intents. A round that records outcomes in existing
+-- candidates can extend the wait; adding a candidate colo deletes every wait.
 CREATE TABLE IF NOT EXISTS follow_hint_wait (
-  -- The hint as the pass hands it to the app's calls, the app's own included,
+  -- The region hint as the pass hands it to the app's calls, the app's own included,
   -- so it takes whatever form the app's configuration gives it.
   region_hint TEXT PRIMARY KEY CHECK (length(region_hint) > 0),
   -- Each time is held to the integers a pass reads exactly, so no row can stop
-  -- the pass that reads it (src/creator-hints.ts drops a wait it cannot trust).
+  -- the pass that reads it (src/creator-hints.ts drops invalid waits).
   wait_ms INTEGER NOT NULL CHECK (wait_ms BETWEEN 1 AND 9007199254740991),
   -- When the next round is due: the start of the pass that set the wait, plus
   -- the wait.

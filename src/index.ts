@@ -54,10 +54,10 @@ export {
   type RegistrySnapshot,
 } from "./audit-reads";
 export {
-  readVerifiedStandby,
+  readTrustedStandby,
   type StandbyLookup,
-  type VerifiedStandby,
-} from "./verified-standby";
+  type TrustedStandby,
+} from "./trusted-standby";
 export { readPlacementClaim, type PlacementClaim } from "./slot-identity";
 export {
   forwardCoolingDown,

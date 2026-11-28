@@ -166,7 +166,7 @@ describe("beginCreation", () => {
   // The intent carries the name's object id, which is what the census finds
   // the ledger's account of an object by: without it, an object an interrupted
   // creation left holding data reads as one nothing accounts for.
-  test("records the attempt's intent under the exact name it hands back, with its id", async () => {
+  test("records the creation's intent under the exact name it hands back, with its id", async () => {
     const { name } = await beginCreation(db, {
       classCode: STATELESS_CLASS,
       opId: "a",
@@ -612,9 +612,9 @@ describe("open intents", () => {
       objectIdOf: idOf,
     });
 
-  // A pass that loses an attempt's answer must still find it, without reading
-  // the ledger, so the attempt can be resolved by observing its name.
-  test("an attempt stays open until its outcome is recorded", async () => {
+  // A pass that loses a creation's answer must still find it, without reading
+  // the ledger, so the intent can be resolved by observing its name.
+  test("an intent stays open until its outcome is recorded", async () => {
     await begin("a");
     await begin("b");
     await recordSpentName(db, {
@@ -633,9 +633,10 @@ describe("open intents", () => {
     expect(await readOpenIntents(db, AT_MS + 1)).toEqual([]);
   });
 
-  // Seeding registers an object that was already serving; it is no attempt's
-  // outcome, so it must not close one, even under an op id an attempt used.
-  test("a seeded registration leaves an open attempt open", async () => {
+  // Seeding registers an object that was already serving; it is no creation's
+  // outcome, so it must not close an intent, even under an op id a creation
+  // used.
+  test("a seeded registration leaves an open intent open", async () => {
     await begin("a");
     await registerSlot(db, slot(STATELESS_CLASS, MIA, "serving-1"), {
       opId: "a",
@@ -646,8 +647,8 @@ describe("open intents", () => {
     ]);
   });
 
-  // A pass resolves only attempts from before it began, never its own.
-  test("lists only the attempts begun before the given time", async () => {
+  // A pass resolves only intents from before it began, never its own.
+  test("lists only the intents written before the given time", async () => {
     await begin("a", AT_MS);
     await begin("b", AT_MS + 10);
     expect(await readOpenIntents(db, AT_MS + 10)).toEqual([
@@ -655,9 +656,9 @@ describe("open intents", () => {
     ]);
   });
 
-  // An outcome that cannot be written leaves the attempt open, to be resolved
+  // An outcome that cannot be written leaves the intent open, to be resolved
   // later, rather than closed with no record of what happened.
-  test("an outcome that fails to write leaves its attempt open", async () => {
+  test("an outcome that fails to write leaves its intent open", async () => {
     await begin("a");
     await expect(
       recordSpentName(db, {
@@ -722,10 +723,10 @@ describe("the ledger by object", () => {
     const kinds = await readLedgerKinds(db, ["id-slot-01", "id-unknown"]);
     expect(kinds).toEqual(new Map([["id-slot-01", "unregistered"]]));
   });
-  // An attempt interrupted after its object took data leaves only the intent.
+  // A creation interrupted after its object took data leaves only the intent.
   // The census must find that intent through the object's id and report the
   // object as unresolved; reported as unnamed, it would send an operator after
-  // a foreign object when it is the creator's own unfinished attempt.
+  // a foreign object when it is the creator's own unfinished creation.
   test("an interrupted creation's object reaches the census as unresolved", async () => {
     const { name } = await beginCreation(db, {
       classCode: STATELESS_CLASS,
