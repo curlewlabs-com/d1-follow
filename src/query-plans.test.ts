@@ -1,6 +1,7 @@
-// SQLite plans for the package's table-bearing statements. The gate uses the
-// real schemas without invented statistics. Access that SQLite reports as a
-// scan, bare search or post-seek filter requires a reviewed allowance.
+// SQLite plans for table-bearing statements in each database's registries.
+// The gate uses the real schemas without invented statistics. Access that
+// SQLite reports as a scan, bare search or post-seek filter requires a reviewed
+// allowance.
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {

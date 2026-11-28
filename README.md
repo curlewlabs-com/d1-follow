@@ -943,8 +943,9 @@ is installed from its releases, so no database a release built holds that table
 yet.
 
 The ledger and lane change log grow for the life of the environment. Runtime
-statements use indexed access to both. `src/query-plans.test.ts` checks the
-table-bearing runtime queries with
+statements use indexed access to both. Add new table-bearing runtime statements
+to their store's SQL group. List new groups in the relevant database's
+`registries` in `src/query-plans.test.ts`. The sweep checks those groups with
 [d1-query-plan-gate](https://github.com/curlewlabs-com/d1-query-plan-gate) after
 applying the schema files. Deploy-time DDL and backfills run during setup. The
 sweep rejects upper-bound-only range seeks and automatic indexes. The scan,
@@ -1050,8 +1051,8 @@ bun run test
 ```
 
 An app passes in its own `fetch`, its D1 result metadata and its clock. The
-tests run the store's statements against real SQLite (`bun:sqlite`) and hold
-SQLite's plan for each to the rules sec."Schema changes" states, with
+tests run the stores against real SQLite (`bun:sqlite`). The plan sweep applies
+the rules in [Schema changes](#schema-changes) to its registered SQL with
 d1-query-plan-gate, a development dependency only.
 
 Use the Linux CI run with its pinned Bun version to adjudicate plan differences.
