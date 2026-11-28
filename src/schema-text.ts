@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS follow_ledger (
   id INTEGER PRIMARY KEY,
   op_id TEXT NOT NULL CHECK (length(op_id) > 0),
   at_ms INTEGER NOT NULL,
-  -- The ledger kinds, numbered in src/ledger-store.ts LEDGER_KIND.
+  -- The persisted kind numbers are defined in src/ledger-kind.ts.
   kind INTEGER NOT NULL CHECK (kind BETWEEN 1 AND 10),
   class_code INTEGER CHECK (class_code IS NULL OR class_code > 0),
   -- The object's name. For a lane change, the holder it changed to.
