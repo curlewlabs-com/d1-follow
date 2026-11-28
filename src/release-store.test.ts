@@ -15,6 +15,7 @@ import {
   beginRelease,
   readReleasePending,
   recordReleased,
+  restampReleasePending,
 } from "./release-store";
 
 const MIA = "MIA" as Colo;
@@ -47,6 +48,13 @@ describe("release", () => {
       unregisteredAtMs: AT_MS + 5,
     });
     if (pending === undefined) throw new Error("no pending release");
+
+    // An older post-commit observation must not shorten the release hold.
+    await restampReleasePending(db, out.name, AT_MS + 8);
+    await restampReleasePending(db, out.name, AT_MS + 7);
+    expect(await readReleasePending(db)).toEqual([
+      { ...pending, unregisteredAtMs: AT_MS + 8 },
+    ]);
 
     await beginRelease(db, { ...pending, opId: "c", atMs: AT_MS + 9 });
     await recordReleased(db, { ...pending, opId: "c", atMs: AT_MS + 10 });

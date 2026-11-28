@@ -3,7 +3,7 @@
 import { parseColo, type Colo } from "./colo";
 import { prepareCloseIntent } from "./intent-store";
 import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
-import { RELEASE_SQL } from "./release-store";
+import { prepareReleaseHold } from "./release-store";
 import { holdIdentity, releaseIdentity } from "./slot-identity";
 import {
   CreatorStoreError,
@@ -179,13 +179,11 @@ export async function unregisterSlot(
       ),
     // A base can be a promoted spare with an outstanding standby answer. A
     // backward clock must preserve its release hold from verification.
-    db
-      .prepare(RELEASE_SQL.holdForRelease)
-      .bind(
-        Math.max(record.atMs, slot.verifiedAtMs ?? record.atMs),
-        slot.name,
-        slot.verifiedAtMs,
-      ),
+    prepareReleaseHold(db, {
+      atMs: Math.max(record.atMs, slot.verifiedAtMs ?? record.atMs),
+      name: slot.name,
+      verifiedAtMs: slot.verifiedAtMs,
+    }),
     releaseIdentity(db, "base", slot),
     db.prepare(REGISTRY_SQL.deleteSlot).bind(slot.name, slot.verifiedAtMs),
   ]);

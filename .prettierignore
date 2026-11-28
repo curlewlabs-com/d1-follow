@@ -6,3 +6,4 @@ src/queries/candidates.generated.ts
 src/queries/hint-wait.generated.ts
 src/queries/mode.generated.ts
 src/queries/intent.generated.ts
+src/queries/release.generated.ts

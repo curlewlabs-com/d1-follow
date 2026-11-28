@@ -1,21 +1,37 @@
 // The creator's release queue (schema/creator.sql's follow_release_pending).
 // A hold starts as a slot leaves the registry and ends after it is released.
 import { ledgerStatement } from "./ledger-store";
-import { integerField, stringField, type SqlDatabase } from "./sql-database";
+import { RELEASE_QUERIES } from "./queries/release.generated";
+import {
+  integerField,
+  prepareBound,
+  stringField,
+  type SqlDatabase,
+  type SqlStatement,
+} from "./sql-database";
 
 export const RELEASE_SQL = {
-  holdForRelease:
-    "INSERT INTO follow_release_pending (name, class_code, object_id, unregistered_at_ms) SELECT name, class_code, object_id, ? FROM follow_slot WHERE name = ? AND verified_at_ms IS ?",
-  readReleasePending:
-    "SELECT name, class_code, object_id, unregistered_at_ms FROM follow_release_pending ORDER BY unregistered_at_ms",
+  holdForRelease: RELEASE_QUERIES.holdForRelease.sql,
+  readReleasePending: RELEASE_QUERIES.readReleasePending.sql,
+  // The protected names have no fixed ceiling; the builder's JSON list requires one.
   readReleaseDue:
     "SELECT name, class_code, object_id, unregistered_at_ms FROM follow_release_pending WHERE class_code = ? AND unregistered_at_ms <= ? AND name NOT IN (SELECT value FROM json_each(?)) ORDER BY attempted_at_ms, unregistered_at_ms LIMIT ?",
-  stampReleaseTried:
-    "UPDATE follow_release_pending SET attempted_at_ms = ? WHERE name = ?",
-  dropReleasePending: "DELETE FROM follow_release_pending WHERE name = ?",
-  restampReleasePending:
-    "UPDATE follow_release_pending SET unregistered_at_ms = max(unregistered_at_ms, ?) WHERE name = ?",
+  stampReleaseTried: RELEASE_QUERIES.stampReleaseTried.sql,
+  dropReleasePending: RELEASE_QUERIES.dropReleasePending.sql,
+  restampReleasePending: RELEASE_QUERIES.restampReleasePending.sql,
 } as const;
+
+// This reads the slot in its unregister batch, before its registry row is gone.
+export function prepareReleaseHold(
+  db: SqlDatabase,
+  hold: {
+    readonly name: string;
+    readonly verifiedAtMs: number | null;
+    readonly atMs: number;
+  },
+): SqlStatement {
+  return prepareBound(db, RELEASE_QUERIES.holdForRelease.bound(hold));
+}
 
 // An object out of the registry and not released yet.
 export interface PendingRelease {
@@ -37,7 +53,10 @@ export function pendingFromRow(row: unknown): PendingRelease {
 export async function readReleasePending(
   db: SqlDatabase,
 ): Promise<PendingRelease[]> {
-  const { results } = await db.prepare(RELEASE_SQL.readReleasePending).all();
+  const { results } = await prepareBound(
+    db,
+    RELEASE_QUERIES.readReleasePending.bound({}),
+  ).all();
   return results.map(pendingFromRow);
 }
 
@@ -81,7 +100,13 @@ export async function beginRelease(
       name: release.name,
       objectId: release.objectId,
     }),
-    db.prepare(RELEASE_SQL.stampReleaseTried).bind(release.atMs, release.name),
+    prepareBound(
+      db,
+      RELEASE_QUERIES.stampReleaseTried.bound({
+        atMs: release.atMs,
+        name: release.name,
+      }),
+    ),
   ]);
 }
 
@@ -95,7 +120,10 @@ export async function restampReleasePending(
   name: string,
   atMs: number,
 ): Promise<void> {
-  await db.prepare(RELEASE_SQL.restampReleasePending).bind(atMs, name).run();
+  await prepareBound(
+    db,
+    RELEASE_QUERIES.restampReleasePending.bound({ atMs, name }),
+  ).run();
 }
 
 // A release's outcome, with the object leaving the pending set in one batch.
@@ -112,6 +140,9 @@ export async function recordReleased(
       name: release.name,
       objectId: release.objectId,
     }),
-    db.prepare(RELEASE_SQL.dropReleasePending).bind(release.name),
+    prepareBound(
+      db,
+      RELEASE_QUERIES.dropReleasePending.bound({ name: release.name }),
+    ),
   ]);
 }

@@ -13,6 +13,8 @@ const hintWait = "follow_hint_wait";
 const mode = "follow_mode";
 const ledger = "follow_ledger";
 const openIntent = "follow_open_intent";
+const releasePending = "follow_release_pending";
+const slot = "follow_slot";
 
 export const creatorTables = {
   [backoff]: defineTable(backoff, {
@@ -65,5 +67,20 @@ export const creatorTables = {
     class_code: SqliteScalars.integer,
     name: SqliteScalars.text,
     at_ms: SqliteScalars.integer,
+  }),
+  [releasePending]: defineTable(releasePending, {
+    name: SqliteScalars.text,
+    class_code: SqliteScalars.integer,
+    object_id: SqliteScalars.text,
+    unregistered_at_ms: SqliteScalars.integer,
+    attempted_at_ms: nullable(SqliteScalars.integer),
+  }),
+  [slot]: defineTable(slot, {
+    class_code: SqliteScalars.integer,
+    colo: SqliteScalars.text,
+    name: SqliteScalars.text,
+    object_id: SqliteScalars.text,
+    registered_at_ms: SqliteScalars.integer,
+    verified_at_ms: nullable(SqliteScalars.integer),
   }),
 } as const;

@@ -23,6 +23,10 @@
     {
       "path": "src/queries/intent.generated.ts",
       "reason": "The pinned freezer emits its own type assertions. CI compares this file with fresh output and typechecks it."
+    },
+    {
+      "path": "src/queries/release.generated.ts",
+      "reason": "The pinned freezer emits its own type assertions. CI compares this file with fresh output and typechecks it."
     }
   ]
 }
