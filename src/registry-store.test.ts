@@ -75,12 +75,14 @@ describe("the registry", () => {
       opId: "a",
       kind: "seeded",
     });
-    await stampVerified(db, {
-      name: "slot-01",
-      colo: ORD,
-      opId: "b",
-      atMs: AT_MS + 1,
-    });
+    expect(
+      await stampVerified(db, {
+        name: "slot-01",
+        colo: ORD,
+        opId: "b",
+        atMs: AT_MS + 1,
+      }),
+    ).toBe(AT_MS + 1);
     await stampVerified(db, {
       name: "slot-01",
       colo: ORD,

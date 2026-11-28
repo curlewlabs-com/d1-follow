@@ -9,6 +9,7 @@ import { MODE_QUERIES } from "./mode";
 import { INTENT_QUERIES } from "./intent";
 import { RELEASE_QUERIES } from "./release";
 import { SPARE_QUERIES } from "./spare";
+import { REGISTRY_QUERIES } from "./registry";
 
 const registries = [
   {
@@ -50,6 +51,11 @@ const registries = [
     module: "spare",
     exportName: "SPARE_QUERIES",
     registry: SPARE_QUERIES,
+  },
+  {
+    module: "registry",
+    exportName: "REGISTRY_QUERIES",
+    registry: REGISTRY_QUERIES,
   },
 ];
 

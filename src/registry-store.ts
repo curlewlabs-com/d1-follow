@@ -3,44 +3,40 @@
 import { parseColo, type Colo } from "./colo";
 import { prepareCloseIntent } from "./intent-store";
 import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
+import { REGISTRY_QUERIES } from "./queries/registry.generated";
 import { prepareReleaseHold } from "./release-store";
 import { holdIdentity, releaseIdentity } from "./slot-identity";
 import {
   CreatorStoreError,
   field,
   integerField,
+  prepareBound,
   returnedRows,
   stringField,
   type SqlDatabase,
 } from "./sql-database";
 
 export const REGISTRY_SQL = {
-  readSlots:
-    "SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM follow_slot ORDER BY class_code, colo",
+  readSlots: REGISTRY_QUERIES.readSlots.sql,
+  // The frozen INSERT SELECT adds a constant-row scan to the plan.
   insertSlot:
     "INSERT INTO follow_slot (class_code, colo, name, object_id, registered_at_ms, verified_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
   // Both stamp statements match the slot only in the colo its answer came from
   // (stampVerified says why).
-  recordFirstVerification:
-    "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo) SELECT ?, ?, ?, class_code, name, object_id, colo FROM follow_slot WHERE name = ? AND colo = ? AND verified_at_ms IS NULL",
+  recordFirstVerification: REGISTRY_QUERIES.recordFirstVerification.sql,
   // Never moves the time back (stampVerified says why); a slot not yet
   // verified takes the stamp as it is.
-  stampVerified:
-    "UPDATE follow_slot SET verified_at_ms = max(ifnull(verified_at_ms, 0), ?) WHERE name = ? AND colo = ? RETURNING verified_at_ms",
+  stampVerified: REGISTRY_QUERIES.stampVerified.sql,
   // Each of an unregister's statements matches the slot only while its
   // verification is the one the pass decided on (unregisterSlot says why), and
   // the ledger row and the release-queue row are copied from the slot ahead of
   // the delete, while it is still there.
-  recordUnregistered:
-    "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo, detail) SELECT ?, ?, ?, class_code, name, object_id, colo, ? FROM follow_slot WHERE name = ? AND verified_at_ms IS ?",
-  deleteSlot:
-    "DELETE FROM follow_slot WHERE name = ? AND verified_at_ms IS ? RETURNING name",
+  recordUnregistered: REGISTRY_QUERIES.recordUnregistered.sql,
+  deleteSlot: REGISTRY_QUERIES.deleteSlot.sql,
   // A slot kept where it moved: its row changes colo, recorded as leaving the
   // old colo and seeded in the new, since the ledger's kinds are fixed.
-  moveSlot:
-    "UPDATE follow_slot SET colo = ?, verified_at_ms = ? WHERE name = ? AND verified_at_ms IS ? RETURNING verified_at_ms",
-  recordMovedIn:
-    "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo, detail) SELECT ?, ?, ?, class_code, name, object_id, colo, ? FROM follow_slot WHERE name = ? AND colo = ? AND verified_at_ms = ?",
+  moveSlot: REGISTRY_QUERIES.moveSlot.sql,
+  recordMovedIn: REGISTRY_QUERIES.recordMovedIn.sql,
 } as const;
 
 export interface Slot {
@@ -74,7 +70,10 @@ export function slotFromRow(row: unknown): Slot {
 }
 
 export async function readSlots(db: SqlDatabase): Promise<Slot[]> {
-  const { results } = await db.prepare(REGISTRY_SQL.readSlots).all();
+  const { results } = await prepareBound(
+    db,
+    REGISTRY_QUERIES.readSlots.bound({}),
+  ).all();
   return results.map(slotFromRow);
 }
 
@@ -134,18 +133,24 @@ export async function stampVerified(
 ): Promise<number | null> {
   const results = await db.batch([
     // Ahead of the update, which is what makes "first" observable.
-    db
-      .prepare(REGISTRY_SQL.recordFirstVerification)
-      .bind(
-        stamp.opId,
-        stamp.atMs,
-        LEDGER_KIND.verified,
-        stamp.name,
-        stamp.colo,
-      ),
-    db
-      .prepare(REGISTRY_SQL.stampVerified)
-      .bind(stamp.atMs, stamp.name, stamp.colo),
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.recordFirstVerification.bound({
+        opId: stamp.opId,
+        atMs: stamp.atMs,
+        kind: LEDGER_KIND.verified,
+        name: stamp.name,
+        colo: stamp.colo,
+      }),
+    ),
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.stampVerified.bound({
+        atMs: stamp.atMs,
+        name: stamp.name,
+        colo: stamp.colo,
+      }),
+    ),
   ]);
   return returnedVerification(results[1], "stamp's update");
 }
@@ -167,16 +172,17 @@ export async function unregisterSlot(
   },
 ): Promise<boolean> {
   const results = await db.batch([
-    db
-      .prepare(REGISTRY_SQL.recordUnregistered)
-      .bind(
-        record.opId,
-        record.atMs,
-        LEDGER_KIND.unregistered,
-        record.detail,
-        slot.name,
-        slot.verifiedAtMs,
-      ),
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.recordUnregistered.bound({
+        opId: record.opId,
+        atMs: record.atMs,
+        kind: LEDGER_KIND.unregistered,
+        detail: record.detail,
+        name: slot.name,
+        verifiedAtMs: slot.verifiedAtMs,
+      }),
+    ),
     // A base can be a promoted spare with an outstanding standby answer. A
     // backward clock must preserve its release hold from verification.
     prepareReleaseHold(db, {
@@ -185,7 +191,13 @@ export async function unregisterSlot(
       verifiedAtMs: slot.verifiedAtMs,
     }),
     releaseIdentity(db, "base", slot),
-    db.prepare(REGISTRY_SQL.deleteSlot).bind(slot.name, slot.verifiedAtMs),
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.deleteSlot.bound({
+        name: slot.name,
+        verifiedAtMs: slot.verifiedAtMs,
+      }),
+    ),
   ]);
   return returnedRows(results[3], "unregister's delete").length > 0;
 }
@@ -205,30 +217,38 @@ export async function moveSlot(
   // verification. Moving it cannot rewind that stamp on a backward clock.
   const verifiedAtMs = Math.max(slot.verifiedAtMs ?? to.atMs, to.atMs);
   const results = await db.batch([
-    db
-      .prepare(REGISTRY_SQL.recordUnregistered)
-      .bind(
-        to.opId,
-        to.atMs,
-        LEDGER_KIND.unregistered,
-        `moved to ${to.colo}`,
-        slot.name,
-        slot.verifiedAtMs,
-      ),
-    db
-      .prepare(REGISTRY_SQL.moveSlot)
-      .bind(to.colo, verifiedAtMs, slot.name, slot.verifiedAtMs),
-    db
-      .prepare(REGISTRY_SQL.recordMovedIn)
-      .bind(
-        to.opId,
-        to.atMs,
-        LEDGER_KIND.seeded,
-        `moved from ${slot.colo}`,
-        slot.name,
-        to.colo,
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.recordUnregistered.bound({
+        opId: to.opId,
+        atMs: to.atMs,
+        kind: LEDGER_KIND.unregistered,
+        detail: `moved to ${to.colo}`,
+        name: slot.name,
+        verifiedAtMs: slot.verifiedAtMs,
+      }),
+    ),
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.moveSlot.bound({
+        colo: to.colo,
+        movedAtMs: verifiedAtMs,
+        name: slot.name,
+        verifiedAtMs: slot.verifiedAtMs,
+      }),
+    ),
+    prepareBound(
+      db,
+      REGISTRY_QUERIES.recordMovedIn.bound({
+        opId: to.opId,
+        atMs: to.atMs,
+        kind: LEDGER_KIND.seeded,
+        detail: `moved from ${slot.colo}`,
+        name: slot.name,
+        colo: to.colo,
         verifiedAtMs,
-      ),
+      }),
+    ),
   ]);
   return returnedVerification(results[1], "move's update");
 }
