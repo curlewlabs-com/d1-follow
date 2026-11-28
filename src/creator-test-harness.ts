@@ -1,23 +1,22 @@
 // The world the creator's pass tests run in: real SQLite, the creator's schema
 // in one database and the lane tables in the app's, and a class whose calls
 // are scripted - where each new name lands, which objects answer and from
-// where. Everything the pass decides and records is the real code. Test-only:
-// the published package leaves it out (package.json `files`).
+// where. Everything the pass decides and records is the real code, reached
+// through the package's two entries as an app reaches it. Test-only: the
+// published package leaves it out (package.json `files`).
 import { Database, type SQLQueryBindings } from "bun:sqlite";
-import type { Colo } from "./colo";
 import {
   runCreatorPass,
+  setMode,
+  type Colo,
   type CreatorClass,
   type CreatorConfig,
   type CreatorPassReport,
   type ObserveResult,
-} from "./creator";
-import {
-  registerSlot,
-  setMode,
   type SqlDatabase,
   type SqlStatement,
-} from "./creator-store";
+} from "./index";
+import { registerSlot } from "./testing";
 
 export const ORD = "ORD" as Colo;
 export const MIA = "MIA" as Colo;

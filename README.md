@@ -66,15 +66,17 @@ this package keeps the two together.
 
 ### Install
 
-The package is published as a GitHub release asset, not on the npm registry. It
-ships TypeScript source, so it needs a bundler or test runner that compiles
-TypeScript, as Wrangler and `@cloudflare/vitest-plugin` do:
+Each [GitHub release](https://github.com/curlewlabs-com/d1-follow/releases) has
+a package tarball and a README for that version. Pass the tarball's download URL
+to `bun add`. The lockfile records the tarball's integrity, and each release is
+immutable.
 
-```sh
-bun add https://github.com/curlewlabs-com/d1-follow/releases/download/v0.5.1/curlewlabs-com-d1-follow-0.5.1.tgz
-```
+This guide describes the source checkout. To use it from an app, run
+`bun pm pack` in the checkout, then run `bun add` in the app with the tarball
+path printed by the pack command.
 
-The lockfile records the tarball's integrity, and each release is immutable.
+The package ships TypeScript source. Use a bundler or test runner that compiles
+TypeScript, such as Wrangler or `@cloudflare/vitest-plugin`.
 
 The package has two schemas, exported as files:
 
@@ -86,6 +88,27 @@ The package has two schemas, exported as files:
   statement is idempotent (`IF NOT EXISTS`, `INSERT OR IGNORE`), so the
   creator's deploy can apply it whole every time (for example
   `wrangler d1 execute <creator-db> --remote --file node_modules/@curlewlabs-com/d1-follow/schema/creator.sql`).
+
+### What to import, and from which entry
+
+The package has two entries:
+
+- `@curlewlabs-com/d1-follow`, the main entry, for your objects, your creator
+  Worker and your operator tooling: the observers, the router, the lane, the
+  creator's pass and its configuration, the reads of the creator's database (the
+  registry, the spares, the modes, the release queue, the placement claim, the
+  standby lookup, and the audit's `readRegistrySnapshot` and
+  `readLedgerHistory`), `setMode`, `ledgerStatement` and the census.
+- `@curlewlabs-com/d1-follow/testing`, for your tests only: the creator's schema
+  as text (`CREATOR_SCHEMA_SQL`, equal to `schema/creator.sql`), the writes that
+  seed the creator's database with slots, spares and pending releases
+  (`registerSlot`, `registerSpare`, `stampSpareVerified`, `promoteSpare`,
+  `unregisterSpare`, `beginRelease`, `recordReleased`), and the release
+  statements `CREATOR_SQL.readReleaseDue` and `CREATOR_SQL.stampReleaseAttempt`
+  for measuring release costs on your database engine. The creator pass owns
+  these writes at runtime.
+
+`src/index.ts` and `src/testing.ts` list each entry's names.
 
 ### Observe, in every object
 
@@ -670,8 +693,6 @@ creator's claim on a name in one read of its registry and release queue:
 `registered` with its class for a base slot or spare, `pending_release` with its
 class and `unregisteredAtMs` for a name the creator has unregistered and not yet
 released, or `null` for neither. It throws on conflicting claims.
-`registeredClassOf` answers only whether a name is registered now, so a mutation
-receiver uses `readPlacementClaim` instead.
 
 A placement or release receiver that enforces the guard reads the claim from the
 primary, uncached, when the call arrives, and refuses:
@@ -742,9 +763,9 @@ reach it from the lane change log, copied once per lane and sequence number.
 Each kind's identity is in typed columns the schema requires for that kind, and
 the free-text detail is for people only. Where an act can fail midway, its
 intent is written first, so a creation whose answer is lost still leaves a
-record to resolve. A lane's mode changes are the one history an app reads back
-(`readLaneModeChanges`), to tell what a mode was during an interval the mode
-table's current row cannot speak for.
+record to resolve. `readLaneModeChanges` gives a lane's mode history for an
+interval the mode table's current row cannot speak for. The audit uses
+`readLedgerHistory` when it needs to trace an object's registration or release.
 
 ## Census
 
