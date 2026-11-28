@@ -15,6 +15,7 @@ import { LEDGER_QUERIES } from "./ledger";
 import { LANE_TARGET_QUERIES } from "./lane-target";
 import { STANDBY_QUERIES } from "./standby";
 import { AUDIT_QUERIES } from "./audit";
+import { APP_LANE_QUERIES } from "./app-lane";
 
 const registries = [
   {
@@ -86,6 +87,11 @@ const registries = [
     module: "audit",
     exportName: "AUDIT_QUERIES",
     registry: AUDIT_QUERIES,
+  },
+  {
+    module: "app-lane",
+    exportName: "APP_LANE_QUERIES",
+    registry: APP_LANE_QUERIES,
   },
 ];
 
