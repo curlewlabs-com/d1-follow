@@ -4,6 +4,7 @@ import { freezeRegistry } from "@curlewlabs-com/d1-typed-query/freeze";
 import { BACKOFF_QUERIES } from "./backoff";
 import { PASS_LEASE_QUERIES } from "./pass-lease";
 import { CANDIDATE_QUERIES } from "./candidates";
+import { HINT_WAIT_QUERIES } from "./hint-wait";
 
 const registries = [
   {
@@ -20,6 +21,11 @@ const registries = [
     module: "candidates",
     exportName: "CANDIDATE_QUERIES",
     registry: CANDIDATE_QUERIES,
+  },
+  {
+    module: "hint-wait",
+    exportName: "HINT_WAIT_QUERIES",
+    registry: HINT_WAIT_QUERIES,
   },
 ];
 

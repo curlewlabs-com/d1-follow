@@ -20,17 +20,12 @@ const heldBy = and([
 ]);
 
 // Cross-table writes embed the holder lookup so a stale pass cannot write
-// after checking ownership. Both frozen queries and the SQL fragment use it.
-const leaseHolder = select({
-  from: pass,
-  columns: [project(count(1))],
-  where: heldBy,
-});
-
-export const holdsPassLease = exists(leaseHolder);
+// after checking ownership.
+export const holdsPassLease = exists(
+  select({ from: pass, columns: [project(count(1))], where: heldBy }),
+);
 
 export const PASS_LEASE_QUERIES = {
-  leaseHolder: buildQuery(leaseHolder),
   renewPass: buildQuery(
     update({
       table: pass,
