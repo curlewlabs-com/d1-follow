@@ -42,8 +42,27 @@ export function trustedAt(
 
 // The exclusive end of a row's verification window. Standby callers use
 // readVerifiedStandby's expiresAtMs, which also accounts for the release hold
-// and the verification of a hinted base.
+// and the verification of a hinted base. Throws if the deadline cannot be
+// represented as an exact, nonnegative integer millisecond value.
 export function trustedUntilMs(
+  verifiedAtMs: number,
+  verifiedMaxAgeMs: number,
+): number {
+  const endMs = verificationWindowEndMs(verifiedAtMs, verifiedMaxAgeMs);
+  if (
+    !isTimeMs(verifiedAtMs) ||
+    !isTimeMs(verifiedMaxAgeMs) ||
+    !isTimeMs(endMs)
+  ) {
+    throw new RangeError(
+      "verification window expiry exceeds the integer time range",
+    );
+  }
+  return endMs;
+}
+
+// Standby can cap this by a shorter release hold before checking the result.
+export function verificationWindowEndMs(
   verifiedAtMs: number,
   verifiedMaxAgeMs: number,
 ): number {

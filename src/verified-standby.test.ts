@@ -96,6 +96,10 @@ test("only a distinct spare of the requested class at the current primary can se
 
 test("invalid timing cannot issue a name past its safe expiry", async () => {
   add("follow_spare", "spare", now);
+  expect(await read({ verifiedMaxAgeMs: Number.MAX_SAFE_INTEGER })).toEqual({
+    name: "spare",
+    expiresAtMs: now + lookup.releaseAfterMs,
+  });
   await expect(read({ verifiedMaxAgeMs: Infinity })).rejects.toThrow(
     RangeError,
   );

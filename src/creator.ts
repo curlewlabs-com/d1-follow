@@ -498,6 +498,10 @@ async function runLeasedPass(
   for (const slot of await readSlots(db)) {
     registry.set(slot.name, slot);
   }
+  // A write that misses can disprove a stamp without revealing its replacement.
+  // Keep the row for occupancy, but use it for coverage only after a write
+  // supplies the persisted stamp again.
+  const unconfirmedStamps = new Set<string>();
 
   const candidates = await PassCandidates.load(
     db,
@@ -517,6 +521,7 @@ async function runLeasedPass(
     db,
     classOf,
     registry,
+    unconfirmedStamps,
     verifiedMaxAgeMs: config.verifiedMaxAgeMs,
     isCandidate: (colo) => candidates.has(colo),
     acts: (classCode) => modes.modeOf("class", classCode) === "act",
@@ -535,6 +540,7 @@ async function runLeasedPass(
   const spares = await observeSpares({
     db,
     classOf,
+    unconfirmedStamps,
     verifiedMaxAgeMs: config.verifiedMaxAgeMs,
     acts: (classCode) => modes.modeOf("class", classCode) === "act",
     now: deps.now,
@@ -552,6 +558,7 @@ async function runLeasedPass(
     classOf,
     kept: spares.kept,
     registry,
+    unconfirmedStamps,
     primaryColo: primary?.colo ?? null,
     now: deps.now,
     newOpId: deps.newOpId,
@@ -642,6 +649,7 @@ async function runLeasedPass(
         atMs,
       });
       if (verifiedAtMs !== null) {
+        unconfirmedStamps.delete(name);
         primarySpares.push({ ...slot, verifiedAtMs });
       }
       report.sparesCreated.push({ classCode: cls.code, name, colo });
@@ -655,6 +663,7 @@ async function runLeasedPass(
     held.set(cls.code, (held.get(cls.code) ?? new Set<Colo>()).add(colo));
     const verifiedAtMs = await stampVerified(db, { name, colo, opId, atMs });
     if (verifiedAtMs !== null) {
+      unconfirmedStamps.delete(name);
       registry.set(name, { ...slot, verifiedAtMs });
     }
     report.created.push({ classCode: cls.code, name, colo });
@@ -1031,8 +1040,11 @@ async function runLeasedPass(
   // this pass cannot make its final coverage look healthy.
   const verifiedNow = new Map<number, Set<Colo>>();
   const endMs = deps.now();
+  const covers = (slot: Slot): boolean =>
+    !unconfirmedStamps.has(slot.name) &&
+    trustedAt(slot, endMs, config.verifiedMaxAgeMs);
   for (const slot of registry.values()) {
-    if (trustedAt(slot, endMs, config.verifiedMaxAgeMs)) {
+    if (covers(slot)) {
       const colos = verifiedNow.get(slot.classCode) ?? new Set<Colo>();
       colos.add(slot.colo);
       verifiedNow.set(slot.classCode, colos);
@@ -1040,7 +1052,7 @@ async function runLeasedPass(
   }
   const ready = new Map<number, number>();
   for (const spare of primarySpares) {
-    if (trustedAt(spare, endMs, config.verifiedMaxAgeMs)) {
+    if (covers(spare)) {
       ready.set(spare.classCode, (ready.get(spare.classCode) ?? 0) + 1);
     }
   }

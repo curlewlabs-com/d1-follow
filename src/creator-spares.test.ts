@@ -7,7 +7,7 @@ import { LANE_HANDOFF_SETTLE_MS } from "./lane";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readSlots, readSpares, trustedAt } from "@curlewlabs-com/d1-follow";
 import type { Colo } from "./colo";
-import { readReleasePending } from "./creator-store";
+import { readReleasePending, stampVerified } from "./creator-store";
 import {
   CreatorWorld,
   SCHEDULER,
@@ -506,6 +506,46 @@ describe("keeping spares beside the primary", () => {
       expect(report.sparesCreated).toEqual([]);
     },
   );
+
+  test("a later stamp that defeats removal also withdraws prior coverage", async () => {
+    const base = "scheduler-base";
+    const spareName = "scheduler-spare";
+    await spare(spareName, ORD, T0_MS - HOUR_MS);
+    const moved = { ...scriptedClass([ORD]), spares: 1 };
+    moved.where.set(base, IAD);
+    moved.where.set(spareName, IAD);
+    const db = world.handle();
+    const futureStamp = world.clock + 1;
+    const observe = moved.observe;
+    moved.observe = async (name, hint) => {
+      if (name === base || name === spareName) {
+        // A write from an earlier invocation can land after the pass reads
+        // the row, even though the current pass now holds the lease.
+        const stamp = name === base ? stampVerified : stampSpareVerified;
+        await stamp(db, {
+          name,
+          colo: ORD,
+          opId: `later-${name}`,
+          atMs: futureStamp,
+        });
+      }
+      return await observe(name, hint);
+    };
+
+    const report = await world.pass(moved);
+    expect(report.unregistered).toEqual([]);
+    expect(report.sparesUnregistered).toEqual([]);
+    const rows = [...(await readSlots(db)), ...(await readSpares(db))];
+    expect(rows.map((row) => row.verifiedAtMs)).toEqual([
+      futureStamp,
+      futureStamp,
+    ]);
+    const gap = { classCode: SCHEDULER, colo: ORD };
+    expect(report.gaps).toEqual([gap]);
+    expect(report.spareGaps).toEqual([gap]);
+    expect(report.sparesCreated).toEqual([]);
+    expect(report.spent.map((entry) => entry.colo)).toEqual([ORD]);
+  });
 
   // Taking a spare out matches the verification the pass read, so one another
   // pass stamped meanwhile stays. It must still count against the class this

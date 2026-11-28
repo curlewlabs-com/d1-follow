@@ -3,7 +3,7 @@
 // base, so a stale hint cannot authorize a retry after its slot is gone.
 import type { Colo } from "./colo";
 import { integerField, stringField, type SqlDatabase } from "./creator-store";
-import { isTimeMs, trustedStamps, trustedUntilMs } from "./trust";
+import { isTimeMs, trustedStamps, verificationWindowEndMs } from "./trust";
 
 export interface StandbyLookup {
   readonly classCode: number;
@@ -72,7 +72,7 @@ export async function readVerifiedStandby(
   if (row === undefined) return null;
 
   const expiresAtMs = Math.min(
-    trustedUntilMs(integerField(row, "verified"), verifiedMaxAgeMs),
+    verificationWindowEndMs(integerField(row, "verified"), verifiedMaxAgeMs),
     integerField(row, "spare_verified") + releaseAfterMs,
   );
   if (!Number.isSafeInteger(expiresAtMs)) {

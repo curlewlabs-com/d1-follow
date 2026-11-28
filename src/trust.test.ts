@@ -47,3 +47,7 @@ test("an invalid clock or window cannot make a stale stamp trusted", () => {
     false,
   );
 });
+
+test("the public deadline rejects overflow instead of returning rounded time", () => {
+  expect(() => trustedUntilMs(2, Number.MAX_SAFE_INTEGER)).toThrow(RangeError);
+});

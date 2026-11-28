@@ -28,6 +28,7 @@ export async function observeSlots(pass: {
   readonly db: SqlDatabase;
   readonly classOf: ReadonlyMap<number, CreatorClass>;
   readonly registry: Map<string, Slot>;
+  readonly unconfirmedStamps: Set<string>;
   readonly verifiedMaxAgeMs: number;
   // Whether a colo is one the pass keeps slots in.
   readonly isCandidate: (colo: Colo) => boolean;
@@ -89,6 +90,7 @@ export async function observeSlots(pass: {
       opId: pass.newOpId(),
     });
     if (verifiedAtMs === null) {
+      pass.unconfirmedStamps.add(slot.name);
       return false;
     }
     registry.set(slot.name, { ...slot, colo, verifiedAtMs });
@@ -121,6 +123,7 @@ export async function observeSlots(pass: {
         atMs,
       });
       if (verifiedAtMs === null) {
+        pass.unconfirmedStamps.add(slot.name);
         pass.log(
           `[follow] ${cls.label} slot ${slot.name} is no longer registered in ${colo} - left for the next pass`,
         );
@@ -163,6 +166,7 @@ export async function observeSlots(pass: {
       detail,
     });
     if (!left) {
+      pass.unconfirmedStamps.add(slot.name);
       pass.log(
         `[follow] ${cls.label} slot ${slot.name} was verified again since this pass read it - left for the next pass`,
       );

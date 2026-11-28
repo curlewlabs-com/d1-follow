@@ -45,6 +45,7 @@ function unkept(spare: { readonly colo: Colo }, seen: ObserveResult): string {
 export async function observeSpares(pass: {
   readonly db: SqlDatabase;
   readonly classOf: ReadonlyMap<number, CreatorClass>;
+  readonly unconfirmedStamps: Set<string>;
   readonly verifiedMaxAgeMs: number;
   // Whether a class acts: re-marking a spare writes to the object.
   readonly acts: (classCode: number) => boolean;
@@ -171,6 +172,7 @@ export async function observeSpares(pass: {
       detail,
     });
     if (!left) {
+      pass.unconfirmedStamps.add(spare.name);
       pass.log(
         `[follow] ${cls.label} spare ${spare.name} was verified again since this pass read it - left for the next pass`,
       );
@@ -209,6 +211,7 @@ export async function settleSpares(pass: {
   readonly classOf: ReadonlyMap<number, CreatorClass>;
   readonly kept: readonly Slot[];
   readonly registry: Map<string, Slot>;
+  readonly unconfirmedStamps: Set<string>;
   readonly primaryColo: Colo | null;
   readonly now: () => number;
   readonly newOpId: () => string;
@@ -282,6 +285,7 @@ export async function settleSpares(pass: {
         atMs: pass.now(),
       });
       if (verifiedAtMs !== null) {
+        pass.unconfirmedStamps.delete(spare.name);
         registry.set(spare.name, { ...spare, verifiedAtMs });
         promoted.push({
           classCode: spare.classCode,
@@ -293,6 +297,7 @@ export async function settleSpares(pass: {
         );
         continue;
       }
+      pass.unconfirmedStamps.add(spare.name);
     }
     const held = occupied.get(spare.classCode) ?? 0;
     if (cls !== undefined && held >= cls.spares) {
