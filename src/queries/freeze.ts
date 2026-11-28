@@ -11,6 +11,7 @@ import { RELEASE_QUERIES } from "./release";
 import { SPARE_QUERIES } from "./spare";
 import { REGISTRY_QUERIES } from "./registry";
 import { SLOT_IDENTITY_QUERIES } from "./slot-identity";
+import { LEDGER_QUERIES } from "./ledger";
 
 const registries = [
   {
@@ -62,6 +63,11 @@ const registries = [
     module: "slot-identity",
     exportName: "SLOT_IDENTITY_QUERIES",
     registry: SLOT_IDENTITY_QUERIES,
+  },
+  {
+    module: "ledger",
+    exportName: "LEDGER_QUERIES",
+    registry: LEDGER_QUERIES,
   },
 ];
 
