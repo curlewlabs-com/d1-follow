@@ -9,6 +9,7 @@ import {
   qScanFindings,
   type NamedQuery,
   type PlanDatabase,
+  type PlanRow,
   type PlanStatement,
   type ScanRuleContext,
 } from "@curlewlabs-com/d1-query-plan-gate";
@@ -55,9 +56,17 @@ interface Sweep {
   // Match the statement, classification and full access path. The values
   // identify the data or caller bound that makes each walk acceptable.
   readonly tableScans: Readonly<Record<string, string>>;
+  readonly derivedScans: Readonly<
+    Record<
+      string,
+      { readonly plan: readonly PlanStep[]; readonly reason: string }
+    >
+  >;
   readonly bareSearches: Readonly<Record<string, string>>;
   readonly walkedFilters: Readonly<Record<string, string>>;
 }
+
+type PlanStep = readonly [parent: number | null, detail: string];
 
 const standbyWalk =
   "SEARCH s USING INDEX follow_spare_by_class_colo (class_code=? AND colo=?): name(Eq ?), verified_at_ms(Gt ?), verified_at_ms(Le ?)";
@@ -78,16 +87,12 @@ const CREATOR_DATABASE: Sweep = {
   tableScans: {
     "CREATOR_SQL.readSlots: follow_slot: SCAN follow_slot USING INDEX sqlite_autoindex_follow_slot_3":
       "a row per class and colo it holds a slot in",
-    "CREATOR_SQL.readLedgerByObjects: unattributed: SCAN requested VIRTUAL TABLE INDEX 1:":
-      "expands the object IDs supplied by the census",
     "CREATOR_SQL.readModes: follow_mode: SCAN follow_mode":
       "a row per class and lane",
     "CREATOR_SQL.readOpenIntents: follow_open_intent: SCAN follow_open_intent":
       "a class with unresolved attempts opens no more (creator.ts)",
     "CREATOR_SQL.readReleasePending: follow_release_pending: SCAN follow_release_pending":
-      "an operator's read of the whole release queue outside the pass",
-    "CREATOR_SQL.readReleaseDue: unattributed: SCAN json_each VIRTUAL TABLE INDEX 1:":
-      "expands the configured protected names and the lane holders",
+      "intentional whole-queue read for the census and operator tooling, outside the creator pass",
     "CREATOR_SQL.readBackoff: follow_backoff: SCAN follow_backoff":
       "a row per class",
     "CANDIDATE_SQL.readColos: follow_colo: SCAN follow_colo":
@@ -98,10 +103,53 @@ const CREATOR_DATABASE: Sweep = {
       "at most a row per region hint",
     "HINT_WAIT_SQL.deleteEveryWait: follow_hint_wait: SCAN follow_hint_wait":
       "at most a row per region hint",
-    "LANE_TARGET_SQL.readSlotsIn: unattributed: SCAN (subquery-2)":
-      "walks the union of class-and-colo seeks",
     "SPARE_SQL.readSpares: follow_spare: SCAN follow_spare USING INDEX follow_spare_by_class_colo":
       "the pass enforces per-class quotas and removes spares outside the known primary colo (creator-spares.ts)",
+  },
+  derivedScans: {
+    "CREATOR_SQL.readLedgerByObjects": {
+      reason: "each ID supplied by the census gets an indexed ledger seek",
+      plan: [
+        [null, "SCAN requested VIRTUAL TABLE INDEX 1:"],
+        [null, "CORRELATED SCALAR SUBQUERY 1"],
+        [
+          1,
+          "SEARCH follow_ledger USING INDEX follow_ledger_by_object (object_id=?)",
+        ],
+      ],
+    },
+    "CREATOR_SQL.readReleaseDue": {
+      reason:
+        "an independent list expands the configured protected names and lane holders",
+      plan: [
+        [
+          null,
+          "SEARCH follow_release_pending USING INDEX follow_release_pending_due (class_code=?)",
+        ],
+        [null, "LIST SUBQUERY 1"],
+        [1, "SCAN json_each VIRTUAL TABLE INDEX 1:"],
+        [1, "CREATE BLOOM FILTER"],
+      ],
+    },
+    "LANE_TARGET_SQL.readSlotsIn": {
+      reason: "the union's two input seeks both restrict class and colo",
+      plan: [
+        [null, "CO-ROUTINE (subquery-2)"],
+        [0, "COMPOUND QUERY"],
+        [1, "LEFT-MOST SUBQUERY"],
+        [
+          2,
+          "SEARCH follow_slot USING INDEX sqlite_autoindex_follow_slot_3 (class_code=? AND colo=?)",
+        ],
+        [1, "UNION ALL"],
+        [
+          4,
+          "SEARCH follow_spare USING INDEX follow_spare_by_class_colo (class_code=? AND colo=?)",
+        ],
+        [null, "SCAN (subquery-2)"],
+        [null, "USE TEMP B-TREE FOR ORDER BY"],
+      ],
+    },
   },
   bareSearches: {
     "CANDIDATE_SQL.newestColoAt: SEARCH follow_colo":
@@ -109,7 +157,7 @@ const CREATOR_DATABASE: Sweep = {
   },
   walkedFilters: {
     "CREATOR_SQL.readReleaseDue: SEARCH follow_release_pending USING INDEX follow_release_pending_due (class_code=?): <expr>(Found), unregistered_at_ms(Gt ?)":
-      "skips releases inside the greater of the class delay and lane settle floor, and protected names or lane holders (creator.ts)",
+      "LIMIT caps returned releases. Retry order can also walk kept rows and rows still waiting out the greater of the class delay and lane settle floor (creator.ts)",
     [`STANDBY_SQL.fromConfig: ${standbyWalk}`]:
       "the class keeps a configured number of spares in the primary's colo",
     [`STANDBY_SQL.fromHint: ${standbyWalk}`]:
@@ -124,9 +172,23 @@ const APP_DATABASE: Sweep = {
     "CREATOR_APP_SQL.laneHolders: follow_lane: SCAN follow_lane":
       "a row per lane",
   },
+  derivedScans: {},
   bareSearches: {},
   walkedFilters: {},
 };
+
+// The parent links carry the scope of an access. Compare positions so a
+// harmless change in SQLite's temporary node IDs needs no new allowance.
+function planShape(rows: readonly PlanRow[]): readonly PlanStep[] {
+  const positions = new Map(rows.map(({ id }, index) => [id, index]));
+  return rows.map(({ parent, detail }) => {
+    if (parent === 0) return [null, detail];
+    const position = positions.get(parent);
+    if (position === undefined)
+      throw new Error(`missing plan parent for ${detail}`);
+    return [position, detail];
+  });
+}
 
 async function sweep(input: Sweep) {
   using sqlite = new Database(":memory:");
@@ -169,22 +231,34 @@ describe.each([
   test("scans only the access paths listed with their bounds", async () => {
     const { queries, context, plans } = await sweep(input);
     const scanned: string[] = [];
+    const unattributed = new Set<string>();
     for (const [name, { sql }] of queries) {
       for (const row of plans.get(name) ?? []) {
         if (!row.detail.startsWith("SCAN ")) continue;
         const [finding] = qScanFindings(name, sql, [row], context);
         // SQL attribution can miss a schema-qualified table or alias. Every
-        // native SCAN row needs an allowance even when the attribution misses.
+        // unattributed SCAN therefore needs its reviewed plan, including the
+        // work feeding a derived table and the scope of a virtual-table read.
+        if (finding === undefined) {
+          unattributed.add(name);
+          continue;
+        }
         const access =
-          finding === undefined
-            ? "unattributed"
-            : finding.rule === "no-scan-on-user-tables"
-              ? finding.table
-              : `${finding.rule} ${finding.table} using ${finding.index}`;
+          finding.rule === "no-scan-on-user-tables"
+            ? finding.table
+            : `${finding.rule} ${finding.table} using ${finding.index}`;
         scanned.push(`${name}: ${access}: ${row.detail}`);
       }
     }
     expect(scanned.sort()).toEqual(Object.keys(input.tableScans).sort());
+    expect([...unattributed].sort()).toEqual(
+      Object.keys(input.derivedScans).sort(),
+    );
+    for (const [name, { plan, reason }] of Object.entries(input.derivedScans)) {
+      expect(planShape(plans.get(name) ?? []), `${name}: ${reason}`).toEqual(
+        plan,
+      );
+    }
   });
 
   test("seeks bounded index ranges and rejects unlisted bare searches", async () => {
