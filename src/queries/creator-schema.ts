@@ -12,6 +12,7 @@ const regionHint = "follow_region_hint";
 const hintWait = "follow_hint_wait";
 const mode = "follow_mode";
 const ledger = "follow_ledger";
+const openIntent = "follow_open_intent";
 
 export const creatorTables = {
   [backoff]: defineTable(backoff, {
@@ -58,5 +59,11 @@ export const creatorTables = {
     changed_by: nullable(SqliteScalars.integer),
     mode: nullable(SqliteScalars.integer),
     detail: nullable(SqliteScalars.text),
+  }),
+  [openIntent]: defineTable(openIntent, {
+    op_id: SqliteScalars.text,
+    class_code: SqliteScalars.integer,
+    name: SqliteScalars.text,
+    at_ms: SqliteScalars.integer,
   }),
 } as const;

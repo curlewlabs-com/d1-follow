@@ -6,6 +6,7 @@ import { PASS_LEASE_QUERIES } from "./pass-lease";
 import { CANDIDATE_QUERIES } from "./candidates";
 import { HINT_WAIT_QUERIES } from "./hint-wait";
 import { MODE_QUERIES } from "./mode";
+import { INTENT_QUERIES } from "./intent";
 
 const registries = [
   {
@@ -32,6 +33,11 @@ const registries = [
     module: "mode",
     exportName: "MODE_QUERIES",
     registry: MODE_QUERIES,
+  },
+  {
+    module: "intent",
+    exportName: "INTENT_QUERIES",
+    registry: INTENT_QUERIES,
   },
 ];
 

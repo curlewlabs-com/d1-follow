@@ -1,7 +1,7 @@
 // The base slot registry (schema/creator.sql's follow_slot). Its batches
 // keep a slot's identity, verification, ledger and release hold consistent.
 import { parseColo, type Colo } from "./colo";
-import { INTENT_SQL } from "./intent-store";
+import { prepareCloseIntent } from "./intent-store";
 import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
 import { RELEASE_SQL } from "./release-store";
 import { holdIdentity, releaseIdentity } from "./slot-identity";
@@ -109,9 +109,7 @@ export async function registerSlot(
     }),
     // A created slot closes its creation's intent. A seed has no creation
     // intent to close, whatever its op id.
-    ...(record.kind === "created"
-      ? [db.prepare(INTENT_SQL.closeIntent).bind(record.opId)]
-      : []),
+    ...(record.kind === "created" ? [prepareCloseIntent(db, record.opId)] : []),
   ]);
 }
 

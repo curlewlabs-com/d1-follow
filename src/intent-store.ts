@@ -3,14 +3,21 @@
 import type { Colo } from "./colo";
 import { ledgerStatement } from "./ledger-store";
 import { takeNameNumber } from "./name-counter";
-import { integerField, stringField, type SqlDatabase } from "./sql-database";
+import { INTENT_QUERIES } from "./queries/intent.generated";
+import {
+  integerField,
+  prepareBound,
+  stringField,
+  type SqlDatabase,
+  type SqlStatement,
+} from "./sql-database";
 
 export const INTENT_SQL = {
+  // The frozen INSERT SELECT adds a constant-row scan to the plan.
   openIntent:
     "INSERT INTO follow_open_intent (op_id, class_code, name, at_ms) VALUES (?, ?, ?, ?)",
-  closeIntent: "DELETE FROM follow_open_intent WHERE op_id = ?",
-  readOpenIntents:
-    "SELECT op_id, class_code, name, at_ms FROM follow_open_intent WHERE at_ms < ? ORDER BY at_ms",
+  closeIntent: INTENT_QUERIES.closeIntent.sql,
+  readOpenIntents: INTENT_QUERIES.readOpenIntents.sql,
 } as const;
 
 // Starts a creation, intent before act. It takes the class's next name
@@ -78,8 +85,15 @@ export async function recordSpentName(
       objectId: spent.objectId,
       ...(spent.colo === null ? {} : { colo: spent.colo }),
     }),
-    db.prepare(INTENT_SQL.closeIntent).bind(spent.opId),
+    prepareCloseIntent(db, spent.opId),
   ]);
+}
+
+export function prepareCloseIntent(
+  db: SqlDatabase,
+  opId: string,
+): SqlStatement {
+  return prepareBound(db, INTENT_QUERIES.closeIntent.bound({ opId }));
 }
 
 // A creation whose outcome is not recorded yet.
@@ -96,10 +110,10 @@ export async function readOpenIntents(
   db: SqlDatabase,
   beforeMs: number,
 ): Promise<OpenIntent[]> {
-  const { results } = await db
-    .prepare(INTENT_SQL.readOpenIntents)
-    .bind(beforeMs)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    INTENT_QUERIES.readOpenIntents.bound({ beforeMs }),
+  ).all();
   return results.map((row) => ({
     opId: stringField(row, "op_id"),
     classCode: integerField(row, "class_code"),

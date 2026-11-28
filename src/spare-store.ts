@@ -2,7 +2,7 @@
 // an object of a class kept beside its base slot in the primary's colo (README
 // sec."Spare slots in a table of their own"), which a verified spare can
 // become.
-import { INTENT_SQL } from "./intent-store";
+import { prepareCloseIntent } from "./intent-store";
 import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
 import { returnedRows, type SqlDatabase } from "./sql-database";
 import { returnedVerification, slotFromRow, type Slot } from "./registry-store";
@@ -76,9 +76,7 @@ export async function registerSpare(
       objectId: spare.objectId,
       colo: spare.colo,
     }),
-    ...(record.kind === "created"
-      ? [db.prepare(INTENT_SQL.closeIntent).bind(record.opId)]
-      : []),
+    ...(record.kind === "created" ? [prepareCloseIntent(db, record.opId)] : []),
   ]);
 }
 
