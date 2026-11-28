@@ -70,6 +70,7 @@ interface Sweep {
   >;
   readonly bareSearches: Readonly<Record<string, string>>;
   readonly walkedFilters: Readonly<Record<string, string>>;
+  readonly indexOrdered: readonly string[];
 }
 
 type PlanStep = readonly [parent: number | null, detail: string];
@@ -175,6 +176,11 @@ const CREATOR_DATABASE: Sweep = {
     [`STANDBY_SQL.fromHint: ${standbyWalk}`]:
       "the class keeps a configured number of spares in the primary's colo",
   },
+  indexOrdered: [
+    "MODE_SQL.readLaneModeChanges",
+    "STANDBY_SQL.fromConfig",
+    "STANDBY_SQL.fromHint",
+  ],
 };
 
 const APP_DATABASE: Sweep = {
@@ -187,6 +193,7 @@ const APP_DATABASE: Sweep = {
   derivedScans: {},
   bareSearches: {},
   walkedFilters: {},
+  indexOrdered: ["CREATOR_APP_SQL.laneChangesAfter"],
 };
 
 // The parent links carry the scope of an access. Compare positions so a
@@ -295,6 +302,18 @@ describe.each([
     }
     expect(unbounded).toEqual([]);
     expect(bare.sort()).toEqual(Object.keys(input.bareSearches).sort());
+  });
+
+  // Sorting can consume the matching range before the LIMIT takes effect,
+  // even if SQLite uses the same index seek.
+  test("keeps bounded reads in index order", async () => {
+    const { plans } = await sweep(input);
+    for (const name of input.indexOrdered) {
+      const sorts = plans
+        .get(name)
+        ?.filter(({ detail }) => detail.includes("TEMP B-TREE"));
+      expect(sorts, name).toEqual([]);
+    }
   });
 
   // An automatic index reads the table to build the index on every run, even

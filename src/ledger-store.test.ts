@@ -43,6 +43,25 @@ describe("lane changes", () => {
     changedBy: "seeded",
   } as const;
 
+  // A lane's copied history can grow for the life of the environment. The
+  // watermark needs only its newest entry, even when a broader index walk
+  // would return the same MAX and have the same EXPLAIN QUERY PLAN row.
+  test("the lane copy watermark stops after the first index entry", () => {
+    const program = sqlite
+      .query<{ addr: number; opcode: string; p2: number }, [number]>(
+        `EXPLAIN ${LEDGER_SQL.lastCopiedLaneSeq}`,
+      )
+      .all(seeded.laneCode);
+    const aggregate = program.findIndex(({ opcode }) => opcode === "AggStep");
+    expect(aggregate).toBeGreaterThanOrEqual(0);
+    const next = program[aggregate + 1];
+    const afterStep =
+      next?.opcode === "Goto"
+        ? program.find(({ addr }) => addr === next.p2)
+        : next;
+    expect(afterStep?.opcode).toBe("AggFinal");
+  });
+
   test("a copied lane change reads back under its lane and sequence", async () => {
     expect(await lastCopiedLaneSeq(db, 1)).toBeNull();
     await recordLaneChange(db, { opId: "a", ...seeded });
