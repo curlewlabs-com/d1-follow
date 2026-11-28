@@ -28,7 +28,7 @@ const spareEligibility = [
   eqParam(spare.colo, "primaryColo"),
   compare(columnValue(spare.name), "<>", param(spare.name, "calledName")),
   gt(spare.verified_at_ms, "spareAfterMs"),
-  lte(spare.verified_at_ms, "spareAtMostMs"),
+  lte(spare.verified_at_ms, "atMostMs"),
 ] as const;
 const firstSpare = {
   orderBy: [orderBy(spare.registered_at_ms), orderBy(spare.name)],
@@ -78,9 +78,9 @@ export const STANDBY_QUERIES = {
         ),
       ],
       where: and([
-        eqParam(base.name, "hintName"),
+        eqParam(base.name, "calledName"),
         gt(base.verified_at_ms, "baseAfterMs"),
-        lte(base.verified_at_ms, "baseAtMostMs"),
+        lte(base.verified_at_ms, "atMostMs"),
         ...spareEligibility,
       ]),
       ...firstSpare,

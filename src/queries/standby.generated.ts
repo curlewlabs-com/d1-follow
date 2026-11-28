@@ -6,11 +6,11 @@ import type { GeneratedQuery } from "@curlewlabs-com/d1-typed-query/contract";
 export const STANDBY_QUERIES = {
   fromConfig: precomputed(
     "SELECT s.name, s.verified_at_ms AS spare_verified, s.verified_at_ms AS verified FROM follow_spare s WHERE s.class_code = ? AND s.colo = ? AND s.name <> ? AND s.verified_at_ms > ? AND s.verified_at_ms <= ? ORDER BY s.registered_at_ms, s.name LIMIT 1",
-    ["classCode","primaryColo","calledName","spareAfterMs","spareAtMostMs"],
+    ["classCode","primaryColo","calledName","spareAfterMs","atMostMs"],
   ) as GeneratedQuery<(typeof Authored)["fromConfig"]>,
 
   fromHint: precomputed(
     "SELECT s.name, s.verified_at_ms AS spare_verified, MIN(b.verified_at_ms, s.verified_at_ms) AS verified FROM follow_slot b JOIN follow_spare s ON b.class_code = s.class_code WHERE b.name = ? AND b.verified_at_ms > ? AND b.verified_at_ms <= ? AND s.class_code = ? AND s.colo = ? AND s.name <> ? AND s.verified_at_ms > ? AND s.verified_at_ms <= ? ORDER BY s.registered_at_ms, s.name LIMIT 1",
-    ["hintName","baseAfterMs","baseAtMostMs","classCode","primaryColo","calledName","spareAfterMs","spareAtMostMs"],
+    ["calledName","baseAfterMs","atMostMs","classCode","primaryColo","calledName","spareAfterMs","atMostMs"],
   ) as GeneratedQuery<(typeof Authored)["fromHint"]>,
 } as const;

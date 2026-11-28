@@ -45,7 +45,7 @@ export async function readTrustedStandby(
   }
   if (!calledName || !verifiedMaxAgeMs || !releaseAfterMs) return null;
 
-  const base = trustedStamps(nowMs, verifiedMaxAgeMs);
+  const { afterMs: baseAfterMs } = trustedStamps(nowMs, verifiedMaxAgeMs);
   // An unregister can commit after this read with an earlier decision time.
   // Its release hold covers the spare's verification, never a later lookup.
   const spare = trustedStamps(
@@ -57,15 +57,13 @@ export async function readTrustedStandby(
     primaryColo: input.primaryColo,
     calledName,
     spareAfterMs: spare.afterMs,
-    spareAtMostMs: spare.atMostMs,
+    atMostMs: spare.atMostMs,
   };
   const query =
     calledName === input.configuredServingName
       ? STANDBY_QUERIES.fromConfig.bound(slots)
       : STANDBY_QUERIES.fromHint.bound({
-          hintName: calledName,
-          baseAfterMs: base.afterMs,
-          baseAtMostMs: base.atMostMs,
+          baseAfterMs,
           ...slots,
         });
   const {
