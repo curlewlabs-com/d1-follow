@@ -269,12 +269,14 @@ describe("the registry", () => {
       opId: "b",
       atMs: AT_MS + 5,
     });
-    await stampVerified(db, {
-      name: "slot-01",
-      colo: ORD,
-      opId: "c",
-      atMs: AT_MS + 2,
-    });
+    expect(
+      await stampVerified(db, {
+        name: "slot-01",
+        colo: ORD,
+        opId: "c",
+        atMs: AT_MS + 2,
+      }),
+    ).toBe(AT_MS + 5);
     expect((await readSlots(db))[0]?.verifiedAtMs).toBe(AT_MS + 5);
   });
 
@@ -286,7 +288,7 @@ describe("the registry", () => {
     await registerSlot(db, read, { opId: "a", kind: "created" });
     expect(
       await moveSlot(db, read, { colo: ORD, atMs: AT_MS + 5, opId: "m" }),
-    ).toBe(true);
+    ).toBe(AT_MS + 5);
     expect(
       await stampVerified(db, {
         name: "lane-slot-03",
@@ -294,7 +296,7 @@ describe("the registry", () => {
         opId: "stale",
         atMs: AT_MS + 6,
       }),
-    ).toBe(false);
+    ).toBeNull();
     expect(await readSlotNamed(db, "lane-slot-03")).toMatchObject({
       colo: ORD,
       verifiedAtMs: AT_MS + 5,
@@ -307,7 +309,7 @@ describe("the registry", () => {
         opId: "fresh",
         atMs: AT_MS + 7,
       }),
-    ).toBe(true);
+    ).toBe(AT_MS + 7);
   });
 
   // A lane hands off to its class's slot in the colo its run points at; a
@@ -432,7 +434,7 @@ describe("the registry", () => {
     });
     expect(
       await moveSlot(db, read, { colo: IAD, atMs: AT_MS + 7, opId: "m2" }),
-    ).toBe(false);
+    ).toBeNull();
     expect(ledger().map((row) => row["op_id"])).toEqual(["a", "b", "v"]);
     expect((await readSlotNamed(db, "lane-slot-03"))?.colo).toBe(MIA);
   });

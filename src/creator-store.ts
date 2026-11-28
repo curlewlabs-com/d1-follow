@@ -75,7 +75,7 @@ export const CREATOR_SQL = {
   // Never moves the time back (stampVerified says why); a slot not yet
   // verified takes the stamp as it is.
   stampVerified:
-    "UPDATE follow_slot SET verified_at_ms = max(ifnull(verified_at_ms, 0), ?) WHERE name = ? AND colo = ? RETURNING name",
+    "UPDATE follow_slot SET verified_at_ms = max(ifnull(verified_at_ms, 0), ?) WHERE name = ? AND colo = ? RETURNING verified_at_ms",
   // Each of an unregister's statements matches the slot only while its
   // verification is the one the pass decided on (unregisterSlot says why), and
   // the ledger row and the release-queue row are copied from the slot ahead of
@@ -87,7 +87,7 @@ export const CREATOR_SQL = {
   // A slot kept where it moved: its row changes colo, recorded as leaving the
   // old colo and seeded in the new, since the ledger's kinds are fixed.
   moveSlot:
-    "UPDATE follow_slot SET colo = ?, verified_at_ms = ? WHERE name = ? AND verified_at_ms IS ? RETURNING name",
+    "UPDATE follow_slot SET colo = ?, verified_at_ms = ? WHERE name = ? AND verified_at_ms IS ? RETURNING verified_at_ms",
   recordMovedIn:
     "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo, detail) SELECT ?, ?, ?, class_code, name, object_id, colo, ? FROM follow_slot WHERE name = ? AND colo = ? AND verified_at_ms = ?",
   readModes: "SELECT subject_kind, subject_code, mode FROM follow_mode",
@@ -377,11 +377,12 @@ export async function registerSlot(
   ]);
 }
 
-// Stamps a slot's latest answer from `colo`, its own, and true when the slot
-// was still registered there. Only the first stamp is a verification change,
-// so only it writes a ledger row, in the same batch; later stamps refresh the
-// time, and never move it back, since a pass stamps without holding its lease
-// and a stale one can land after a newer answer. The colo binds the stamp to
+// Stamps a slot's latest answer from `colo` and returns the stored time, or
+// null when the slot was no longer registered there. Only the first stamp is
+// a verification change, so only it writes a ledger row, in the same batch;
+// later stamps refresh the time and never move it back, since a pass stamps
+// without holding its lease and a stale one can land after a newer answer.
+// The colo binds the stamp to
 // the row the answer was about: a pass that lost its lease can stamp after
 // another pass moved the slot's row to a new colo, and an answer from the old
 // colo says nothing about the new one. A slot that stops answering from its
@@ -394,7 +395,7 @@ export async function stampVerified(
     readonly opId: string;
     readonly atMs: number;
   },
-): Promise<boolean> {
+): Promise<number | null> {
   const results = await db.batch([
     // Ahead of the update, which is what makes "first" observable.
     db
@@ -410,7 +411,7 @@ export async function stampVerified(
       .prepare(CREATOR_SQL.stampVerified)
       .bind(stamp.atMs, stamp.name, stamp.colo),
   ]);
-  return returnedRows(results[1], "stamp's update").length > 0;
+  return returnedVerification(results[1], "stamp's update");
 }
 
 // Takes a slot out of the registry with the ledger row that says why, in one
@@ -460,12 +461,12 @@ export async function unregisterSlot(
 // and seeded in the new, in one batch. Like an unregister it goes ahead only
 // while the slot carries the verification the pass read, and the registry's
 // key refuses a colo where the class already has its slot, failing the batch
-// whole. True when the slot moved.
+// whole. The stored verification is returned when the slot moves.
 export async function moveSlot(
   db: SqlDatabase,
   slot: Pick<Slot, "name" | "colo" | "verifiedAtMs">,
   to: { readonly colo: Colo; readonly atMs: number; readonly opId: string },
-): Promise<boolean> {
+): Promise<number | null> {
   // A moved, promoted spare still owes the release hold from its last
   // verification. Moving it cannot rewind that stamp on a backward clock.
   const verifiedAtMs = Math.max(slot.verifiedAtMs ?? to.atMs, to.atMs);
@@ -495,7 +496,17 @@ export async function moveSlot(
         verifiedAtMs,
       ),
   ]);
-  return returnedRows(results[1], "move's update").length > 0;
+  return returnedVerification(results[1], "move's update");
+}
+
+// The persisted stamp can be newer than the one this pass offered. Reading
+// it from the write result lets the pass judge coverage without a second query.
+export function returnedVerification(
+  result: unknown,
+  statement: string,
+): number | null {
+  const [row] = returnedRows(result, statement);
+  return row === undefined ? null : integerField(row, "verified_at_ms");
 }
 
 // The rows a batch statement returned, from D1's result shape.

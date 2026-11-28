@@ -47,6 +47,7 @@ import { passReading } from "./pass-clock";
 import { claimPass, LeaseLost, releasePass, renewPass } from "./pass-lease";
 import { registerSpare, stampSpareVerified } from "./spare-store";
 import { readPrimary, type PrimaryPlacement } from "./primary-colo";
+import { trustedAt } from "./trust";
 
 // What the creator needs from one of the app's object classes.
 export interface CreatorClass {
@@ -132,8 +133,9 @@ export interface CreatorConfig {
   // attempt the primary's gap, and the longest wait between a hint's rounds of
   // probes.
   readonly maxBackoffMs: number;
-  // A slot or a spare stays registered while its last verification is younger
-  // than this; one that cannot answer for longer leaves its table.
+  // The verified window: a slot or a spare is trusted while its last
+  // verification is inside it (trust.ts), and one that cannot answer for
+  // longer leaves its table.
   readonly verifiedMaxAgeMs: number;
   // Names the creator's own passes never release, whatever the registry says,
   // such as each deployment's default holder. It scopes the creator's
@@ -558,7 +560,7 @@ async function runLeasedPass(
   });
   report.sparesPromoted.push(...placedSpares.promoted);
   report.sparesUnregistered.push(...placedSpares.unregistered);
-  const { occupied, ready } = placedSpares;
+  const { occupied, primarySpares } = placedSpares;
   for (const p of placedSpares.promoted) changed.add(p.classCode);
 
   // Each class's registered colos, which creation fills around.
@@ -571,11 +573,9 @@ async function runLeasedPass(
   const holds = (classCode: number, colo: Colo): boolean =>
     held.get(classCode)?.has(colo) ?? false;
   // Occupied spares bound creation, so an unverified one is never created
-  // past; verified ones say whether the class has the spares it keeps.
+  // past.
   const sparesShort = (cls: CreatorClass): boolean =>
     (occupied.get(cls.code) ?? 0) < cls.spares;
-  const sparesUnready = (cls: CreatorClass): boolean =>
-    (ready.get(cls.code) ?? 0) < cls.spares;
   // What an object that landed in `colo` becomes: the class's base slot where
   // it has none, a spare in the primary's colo while the class is short of
   // them there, and otherwise nothing, so its name is spent.
@@ -635,8 +635,14 @@ async function runLeasedPass(
       // leave the class short in this pass's count, or the next creation would
       // register a spare beyond the count.
       occupied.set(cls.code, (occupied.get(cls.code) ?? 0) + 1);
-      if (await stampSpareVerified(db, { name, colo, opId, atMs })) {
-        ready.set(cls.code, (ready.get(cls.code) ?? 0) + 1);
+      const verifiedAtMs = await stampSpareVerified(db, {
+        name,
+        colo,
+        opId,
+        atMs,
+      });
+      if (verifiedAtMs !== null) {
+        primarySpares.push({ ...slot, verifiedAtMs });
       }
       report.sparesCreated.push({ classCode: cls.code, name, colo });
       log(`[follow] ${cls.label} spare ${name} created in ${colo}`);
@@ -647,8 +653,9 @@ async function runLeasedPass(
     // later creation this pass would place a second base slot there.
     registry.set(name, slot);
     held.set(cls.code, (held.get(cls.code) ?? new Set<Colo>()).add(colo));
-    if (await stampVerified(db, { name, colo, opId, atMs })) {
-      registry.set(name, { ...slot, verifiedAtMs: atMs });
+    const verifiedAtMs = await stampVerified(db, { name, colo, opId, atMs });
+    if (verifiedAtMs !== null) {
+      registry.set(name, { ...slot, verifiedAtMs });
     }
     report.created.push({ classCode: cls.code, name, colo });
     log(`[follow] ${cls.label} slot ${name} created in ${colo}`);
@@ -1020,17 +1027,21 @@ async function runLeasedPass(
     }
   }
 
-  // The gaps as the pass leaves them: no verified slot of the class there.
+  // Both gap reports use one time so an earlier stamp that expires during
+  // this pass cannot make its final coverage look healthy.
   const verifiedNow = new Map<number, Set<Colo>>();
   const endMs = deps.now();
   for (const slot of registry.values()) {
-    if (
-      slot.verifiedAtMs !== null &&
-      endMs - slot.verifiedAtMs < config.verifiedMaxAgeMs
-    ) {
+    if (trustedAt(slot, endMs, config.verifiedMaxAgeMs)) {
       const colos = verifiedNow.get(slot.classCode) ?? new Set<Colo>();
       colos.add(slot.colo);
       verifiedNow.set(slot.classCode, colos);
+    }
+  }
+  const ready = new Map<number, number>();
+  for (const spare of primarySpares) {
+    if (trustedAt(spare, endMs, config.verifiedMaxAgeMs)) {
+      ready.set(spare.classCode, (ready.get(spare.classCode) ?? 0) + 1);
     }
   }
   const judged = candidates.judged(primary);
@@ -1042,10 +1053,11 @@ async function runLeasedPass(
         log(`[follow] ${cls.label} gap - no verified slot in ${colo}`);
       }
     }
-    if (primary !== null && sparesUnready(cls)) {
+    const spareCount = ready.get(cls.code) ?? 0;
+    if (primary !== null && spareCount < cls.spares) {
       report.spareGaps.push({ classCode: cls.code, colo: primary.colo });
       log(
-        `[follow] ${cls.label} spare gap - ${ready.get(cls.code) ?? 0} of ${cls.spares} verified in ${primary.colo}`,
+        `[follow] ${cls.label} spare gap - ${spareCount} of ${cls.spares} verified in ${primary.colo}`,
       );
     }
   }

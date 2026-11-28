@@ -57,9 +57,9 @@ export async function readRegistrySnapshot(
   for (const row of results) {
     const source = integerField(row, "source");
     if (source === 1) {
-      slots.push(slotFromRow(row));
+      slots.push(auditSlotFromRow(row));
     } else if (source === 2) {
-      spares.push(slotFromRow(row));
+      spares.push(auditSlotFromRow(row));
     } else if (source === 3) {
       pendingReleases.push(pendingFromRow(row));
     } else {
@@ -69,6 +69,13 @@ export async function readRegistrySnapshot(
     }
   }
   return { slots, spares, pendingReleases };
+}
+
+function auditSlotFromRow(row: unknown): Slot {
+  const slot = slotFromRow(row);
+  if (slot.verifiedAtMs !== null)
+    auditTimestamp(slot.verifiedAtMs, "verified_at_ms");
+  return slot;
 }
 
 interface LedgerHistoryFields {
@@ -119,7 +126,10 @@ export async function readLedgerHistory(
 
 function ledgerHistoryFromRow(row: unknown): LedgerHistoryEntry {
   const kind = ledgerKindField(row);
-  const fields = { atMs: integerField(row, "at_ms"), colo: coloField(row) };
+  const fields = {
+    atMs: auditTimestamp(integerField(row, "at_ms"), "at_ms"),
+    colo: coloField(row),
+  };
   if (kind === "lane_changed" || kind === "mode_changed") {
     const classCode =
       field(row, "class_code") === null
@@ -136,6 +146,15 @@ function ledgerHistoryFromRow(row: unknown): LedgerHistoryEntry {
     classCode: integerField(row, "class_code"),
     name: stringField(row, "name"),
   };
+}
+
+// A pre-epoch record would make an object's registration appear to cover
+// traffic before the audit has evidence it was serving.
+function auditTimestamp(value: number, key: string): number {
+  if (value < 0) {
+    throw new CreatorStoreError(`${key} is before the Unix epoch: ${value}`);
+  }
+  return value;
 }
 
 function coloField(row: unknown): Colo | null {

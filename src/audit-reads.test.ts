@@ -123,6 +123,23 @@ describe("the registry snapshot", () => {
       pendingReleases: [],
     });
   });
+
+  test.each([
+    ["slot", registerSlot],
+    ["spare", registerSpare],
+  ] as const)(
+    "rejects a %s with a pre-epoch verification stamp",
+    async (_, register) => {
+      const verified = {
+        ...row(STATELESS_CLASS, ORD, "pre-epoch"),
+        verifiedAtMs: -1,
+      };
+      await register(db, verified, { opId: "seed-pre-epoch", kind: "seeded" });
+      await expect(readRegistrySnapshot(db, STATELESS_CLASS)).rejects.toThrow(
+        "verified_at_ms is before the Unix epoch",
+      );
+    },
+  );
 });
 
 describe("an object's ledger history", () => {
@@ -184,6 +201,21 @@ describe("an object's ledger history", () => {
 
   test("is empty for an object the ledger never names", async () => {
     expect(await readLedgerHistory(db, "id-unknown", 50)).toEqual([]);
+  });
+
+  test("rejects a ledger timestamp before the Unix epoch", async () => {
+    const slot = row(STATELESS_CLASS, ORD, "pre-epoch");
+    await registerSlot(
+      db,
+      { ...slot, registeredAtMs: -1 },
+      {
+        opId: "seed-pre-epoch",
+        kind: "seeded",
+      },
+    );
+    await expect(readLedgerHistory(db, slot.objectId, 2)).rejects.toThrow(
+      "at_ms is before the Unix epoch",
+    );
   });
 
   test("counts lane and mode changes with different identities toward the limit", async () => {

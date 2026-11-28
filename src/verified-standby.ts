@@ -3,6 +3,7 @@
 // base, so a stale hint cannot authorize a retry after its slot is gone.
 import type { Colo } from "./colo";
 import { integerField, stringField, type SqlDatabase } from "./creator-store";
+import { isTimeMs, trustedStamps, trustedUntilMs } from "./trust";
 
 export interface StandbyLookup {
   readonly classCode: number;
@@ -40,37 +41,38 @@ export async function readVerifiedStandby(
   input: StandbyLookup,
 ): Promise<VerifiedStandby | null> {
   const { nowMs, verifiedMaxAgeMs, releaseAfterMs, attemptedName } = input;
-  if (
-    ![nowMs, verifiedMaxAgeMs, releaseAfterMs].every(
-      (n) => Number.isSafeInteger(n) && n >= 0,
-    )
-  ) {
+  if (![nowMs, verifiedMaxAgeMs, releaseAfterMs].every(isTimeMs)) {
     throw new RangeError("standby lookup requires nonnegative integer times");
   }
   if (!attemptedName || !verifiedMaxAgeMs || !releaseAfterMs) return null;
 
-  const earliest = Math.max(-1, nowMs - verifiedMaxAgeMs);
+  const base = trustedStamps(nowMs, verifiedMaxAgeMs);
   // An unregister can commit after this read with an earlier decision time.
   // Its release hold covers the spare's verification, never a later lookup.
-  const spareLifetimeMs = Math.min(verifiedMaxAgeMs, releaseAfterMs);
+  const spare = trustedStamps(
+    nowMs,
+    Math.min(verifiedMaxAgeMs, releaseAfterMs),
+  );
   const slots = [
     input.classCode,
     input.primaryColo,
     attemptedName,
-    Math.max(-1, nowMs - spareLifetimeMs),
-    nowMs,
+    spare.afterMs,
+    spare.atMostMs,
   ];
   const statement =
     attemptedName === input.configuredServingName
       ? db.prepare(fromConfig).bind(...slots)
-      : db.prepare(fromHint).bind(attemptedName, earliest, nowMs, ...slots);
+      : db
+          .prepare(fromHint)
+          .bind(attemptedName, base.afterMs, base.atMostMs, ...slots);
   const {
     results: [row],
   } = await statement.all();
   if (row === undefined) return null;
 
   const expiresAtMs = Math.min(
-    integerField(row, "verified") + verifiedMaxAgeMs,
+    trustedUntilMs(integerField(row, "verified"), verifiedMaxAgeMs),
     integerField(row, "spare_verified") + releaseAfterMs,
   );
   if (!Number.isSafeInteger(expiresAtMs)) {

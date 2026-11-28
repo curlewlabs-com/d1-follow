@@ -46,6 +46,7 @@ export {
   type SubjectKind,
 } from "./creator-store";
 export { readSpares } from "./spare-store";
+export { trustedAt, trustedUntilMs } from "./trust";
 export {
   readLedgerHistory,
   readRegistrySnapshot,

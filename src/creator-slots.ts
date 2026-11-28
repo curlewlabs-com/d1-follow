@@ -83,10 +83,15 @@ export async function observeSlots(pass: {
       return false;
     }
     const atMs = pass.now();
-    if (!(await moveSlot(db, slot, { colo, atMs, opId: pass.newOpId() }))) {
+    const verifiedAtMs = await moveSlot(db, slot, {
+      colo,
+      atMs,
+      opId: pass.newOpId(),
+    });
+    if (verifiedAtMs === null) {
       return false;
     }
-    registry.set(slot.name, { ...slot, colo, verifiedAtMs: atMs });
+    registry.set(slot.name, { ...slot, colo, verifiedAtMs });
     moved.push({ classCode: slot.classCode, name: slot.name, colo });
     changed.add(slot.classCode);
     pass.log(
@@ -109,19 +114,19 @@ export async function observeSlots(pass: {
     }
     const atMs = pass.now();
     if (colo === slot.colo) {
-      const stamped = await stampVerified(db, {
+      const verifiedAtMs = await stampVerified(db, {
         name: slot.name,
         colo,
         opId: pass.newOpId(),
         atMs,
       });
-      if (!stamped) {
+      if (verifiedAtMs === null) {
         pass.log(
           `[follow] ${cls.label} slot ${slot.name} is no longer registered in ${colo} - left for the next pass`,
         );
         continue;
       }
-      registry.set(slot.name, { ...slot, verifiedAtMs: atMs });
+      registry.set(slot.name, { ...slot, verifiedAtMs });
       verified.push(slot.name);
       continue;
     }

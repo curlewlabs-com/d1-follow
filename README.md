@@ -110,6 +110,13 @@ The package has two entries:
 
 `src/index.ts` and `src/testing.ts` list each entry's names.
 
+Use `trustedAt(row, nowMs, verifiedMaxAgeMs)` when routing or handing off to a
+slot or spare. A verification stamp is a nonnegative Unix millisecond value
+inside your configured window and at or before the reader's clock.
+`trustedUntilMs` gives the exclusive end of that verification window. For
+standby dispatch, use `readVerifiedStandby`'s `expiresAtMs`, which also accounts
+for the spare's release hold and the verification of a hinted base.
+
 ### Observe, in every object
 
 Keep one `SelfColoCache` and one `PrimaryObserver` per isolate, in memory. Never
@@ -146,13 +153,13 @@ const placement = placementOf(
 ### Route a stateless object
 
 Before any of the request's own D1 work, call `routeRequest` with the placement,
-the object's own name, the request's hop count, and a lookup of verified slots
-from the object's cached copy of the registry (`readSlots` against the creator's
-database; `registryReadDue` says when to read it again). A `forward` decision
-means calling that slot with a hop count of one and returning its answer, with
-its name as the hint. `hintAfter` gives the hint for a request served here.
-After a failed forward, `forwardCoolingDown` keeps the object serving locally
-for `ROUTE_FORWARD_COOLDOWN_MS`.
+the object's own name, the request's hop count, and a lookup of trusted slots
+(`trustedAt`) from the object's cached copy of the registry. Use `readSlots`
+against the creator's database and `registryReadDue` to decide when to read it
+again. A `forward` decision means calling that slot with a hop count of one and
+returning its answer, with its name as the hint. `hintAfter` gives the hint for
+a request served here. After a failed forward, `forwardCoolingDown` keeps the
+object serving locally for `ROUTE_FORWARD_COOLDOWN_MS`.
 
 ### Hold a singleton lane
 
@@ -162,7 +169,8 @@ holder) or `seed` (insert the default holder with `INSERT OR IGNORE` and decide
 again). After each unit of work, still inside the object's lock, advance the run
 with `nextLaneRun`; `handoffColo` names the colo to hand off to once the run
 reaches `LANE_HANDOFF_THRESHOLD`, and `readSlotsIn` finds the target slot there.
-The swap of the record itself is not built yet ([Status](#status)).
+Check it with `trustedAt` before handing off. The swap of the record itself is
+not built yet ([Status](#status)).
 
 ### Run the creator
 
@@ -245,8 +253,8 @@ The rest of this README is the design, built parts and unbuilt alike.
   replica's result is no observation of the primary, and an observation older
   than ten minutes counts as none.
 - **Slot**: one object of a class in one colo, listed in the registry with when
-  it last answered from its colo. It is verified while that answer is less than
-  two hours old.
+  it last answered from its colo. The app's `CreatorConfig.verifiedMaxAgeMs`
+  supplies the window that `trustedAt` uses for that stamp.
 - **Candidate colo**: a colo the creator keeps a slot of each class in: one a
   creation of its own has landed in, or one a slot was registered in. The
   creator starts knowing none.

@@ -408,7 +408,7 @@ describe("the spares", () => {
         opId: "stale",
         atMs: AT_MS + 10,
       }),
-    ).toBe(false);
+    ).toBeNull();
     expect((await readSpares(db))[0]?.verifiedAtMs).toBeNull();
     expect(ledger().map((row) => row["op_id"])).toEqual(["a"]);
   });
@@ -479,7 +479,7 @@ describe("the spares", () => {
     });
     expect(
       await promoteSpare(db, "spare-01", { opId: "p", atMs: AT_MS + 20 }),
-    ).toBe(true);
+    ).toBe(AT_MS + 10);
     expect(await readSpares(db)).toEqual([]);
     expect(await readSlots(db)).toEqual([
       { ...slot(STATELESS_CLASS, ORD, "spare-01"), verifiedAtMs: AT_MS + 10 },
@@ -527,7 +527,7 @@ describe("the spares", () => {
     });
     expect(
       await promoteSpare(db, "spare-01", { opId: "p", atMs: AT_MS + 20 }),
-    ).toBe(false);
+    ).toBeNull();
     expect((await readSpares(db)).map((s) => s.name)).toEqual(["spare-01"]);
     expect(await readSlots(db)).toEqual([]);
     expect(ledger().map((row) => row["op_id"])).toEqual(["a"]);

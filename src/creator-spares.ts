@@ -102,20 +102,20 @@ export async function observeSpares(pass: {
       seen.colo === spare.colo &&
       seen.markedColo === spare.colo
     ) {
-      const stamped = await stampSpareVerified(db, {
+      const verifiedAtMs = await stampSpareVerified(db, {
         name: spare.name,
         colo: spare.colo,
         opId: pass.newOpId(),
         atMs,
       });
-      if (!stamped) {
+      if (verifiedAtMs === null) {
         pass.log(
           `[follow] ${cls.label} spare ${spare.name} is no longer registered in ${spare.colo} - left for the next pass`,
         );
         continue;
       }
       verified.push(spare.name);
-      kept.push({ ...spare, verifiedAtMs: atMs });
+      kept.push({ ...spare, verifiedAtMs });
       continue;
     }
     const lastAnswerMs = spare.verifiedAtMs ?? spare.registeredAtMs;
@@ -137,13 +137,13 @@ export async function observeSpares(pass: {
       (await remark(cls, spare))
     ) {
       const markedAtMs = pass.now();
-      const stamped = await stampSpareVerified(db, {
+      const verifiedAtMs = await stampSpareVerified(db, {
         name: spare.name,
         colo: spare.colo,
         opId: pass.newOpId(),
         atMs: markedAtMs,
       });
-      if (!stamped) {
+      if (verifiedAtMs === null) {
         pass.log(
           `[follow] ${cls.label} spare ${spare.name} is no longer registered in ${spare.colo} - left for the next pass`,
         );
@@ -151,7 +151,7 @@ export async function observeSpares(pass: {
       }
       verified.push(spare.name);
       remarked.push(spare.name);
-      kept.push({ ...spare, verifiedAtMs: markedAtMs });
+      kept.push({ ...spare, verifiedAtMs });
       pass.log(
         `[follow] ${cls.label} spare ${spare.name} marked again in ${spare.colo}`,
       );
@@ -201,8 +201,9 @@ export async function observeSpares(pass: {
 // was sized and never costs a verified spare its place. These are records the
 // pass makes in either mode: no object is called. Returns, for each class, how
 // many spares the primary's colo holds after (`occupied`, which bounds
-// creation) and how many of those are verified (`ready`, which says whether the
-// class has the spares it keeps), and adds each promoted spare to `registry`.
+// creation) and the rows it can report on (`primarySpares`). A spare whose
+// removal raced a newer stamp still occupies its place, but the next pass must
+// read that stamp. Adds each promoted spare to `registry`.
 export async function settleSpares(pass: {
   readonly db: SqlDatabase;
   readonly classOf: ReadonlyMap<number, CreatorClass>;
@@ -217,15 +218,15 @@ export async function settleSpares(pass: {
   promoted: ReportedObject[];
   unregistered: ReportedObject[];
   occupied: Map<number, number>;
-  ready: Map<number, number>;
+  primarySpares: Slot[];
 }> {
   const { db, registry } = pass;
   const promoted: ReportedObject[] = [];
   const unregistered: ReportedObject[] = [];
   const occupied = new Map<number, number>();
-  const ready = new Map<number, number>();
-  const bump = (counts: Map<number, number>, classCode: number): void => {
-    counts.set(classCode, (counts.get(classCode) ?? 0) + 1);
+  const primarySpares: Slot[] = [];
+  const occupy = (spare: Slot): void => {
+    occupied.set(spare.classCode, (occupied.get(spare.classCode) ?? 0) + 1);
   };
   const hasBase = (classCode: number, colo: Colo): boolean =>
     [...registry.values()].some(
@@ -276,13 +277,12 @@ export async function settleSpares(pass: {
     }
     if (spare.verifiedAtMs !== null && !hasBase(spare.classCode, spare.colo)) {
       await pass.hold();
-      if (
-        await promoteSpare(db, spare.name, {
-          opId: pass.newOpId(),
-          atMs: pass.now(),
-        })
-      ) {
-        registry.set(spare.name, spare);
+      const verifiedAtMs = await promoteSpare(db, spare.name, {
+        opId: pass.newOpId(),
+        atMs: pass.now(),
+      });
+      if (verifiedAtMs !== null) {
+        registry.set(spare.name, { ...spare, verifiedAtMs });
         promoted.push({
           classCode: spare.classCode,
           name: spare.name,
@@ -300,12 +300,12 @@ export async function settleSpares(pass: {
       continue;
     }
     if (spare.colo === pass.primaryColo) {
-      bump(occupied, spare.classCode);
-      if (spare.verifiedAtMs !== null) bump(ready, spare.classCode);
+      occupy(spare);
+      primarySpares.push(spare);
     }
   }
   // Counted after the loop, so a lingering spare blocks a creation without
   // pushing out a spare the class keeps.
-  for (const spare of lingering) bump(occupied, spare.classCode);
-  return { promoted, unregistered, occupied, ready };
+  for (const spare of lingering) occupy(spare);
+  return { promoted, unregistered, occupied, primarySpares };
 }
