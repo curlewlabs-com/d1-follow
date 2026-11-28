@@ -2,12 +2,18 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { freezeRegistry } from "@curlewlabs-com/d1-typed-query/freeze";
 import { BACKOFF_QUERIES } from "./backoff";
+import { PASS_LEASE_QUERIES } from "./pass-lease";
 
 const registries = [
   {
     module: "backoff",
     exportName: "BACKOFF_QUERIES",
     registry: BACKOFF_QUERIES,
+  },
+  {
+    module: "pass-lease",
+    exportName: "PASS_LEASE_QUERIES",
+    registry: PASS_LEASE_QUERIES,
   },
 ];
 
