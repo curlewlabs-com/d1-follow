@@ -1,7 +1,8 @@
 // A class's wait between creation attempts at the primary's gap
 // (schema/creator.sql's follow_backoff).
 import { BACKOFF_QUERIES } from "./queries/backoff.generated";
-import { integerField, prepareBound, type SqlDatabase } from "./sql-database";
+import { requireInteger, rowDecoder, type QueryColumns } from "./row-decoder";
+import { prepareBound, type SqlDatabase } from "./sql-database";
 
 export const BACKOFF_SQL = {
   readBackoff: BACKOFF_QUERIES.readBackoff.sql,
@@ -17,6 +18,12 @@ export interface Backoff {
   readonly nextAttemptAtMs: number;
 }
 
+const backoffRow = rowDecoder({
+  class_code: requireInteger,
+  wait_ms: requireInteger,
+  next_attempt_at_ms: requireInteger,
+} satisfies QueryColumns<typeof BACKOFF_QUERIES.readBackoff>);
+
 export async function readBackoff(
   db: SqlDatabase,
 ): Promise<ReadonlyMap<number, Backoff>> {
@@ -25,13 +32,13 @@ export async function readBackoff(
     BACKOFF_QUERIES.readBackoff.bound({}),
   ).all();
   return new Map(
-    results.map((row) => [
-      integerField(row, "class_code"),
-      {
-        waitMs: integerField(row, "wait_ms"),
-        nextAttemptAtMs: integerField(row, "next_attempt_at_ms"),
-      },
-    ]),
+    results.map((raw) => {
+      const row = backoffRow(raw);
+      return [
+        row.class_code,
+        { waitMs: row.wait_ms, nextAttemptAtMs: row.next_attempt_at_ms },
+      ];
+    }),
   );
 }
 

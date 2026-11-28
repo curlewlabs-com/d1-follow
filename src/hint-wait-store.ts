@@ -3,10 +3,14 @@
 // when its next round is due. creator-hints.ts decides what a wait makes due;
 // the batch that adds a candidate colo deletes every wait (candidate-store.ts).
 import {
-  integerField,
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import {
   prepareBound,
   returnedRows,
-  stringField,
   type SqlDatabase,
   type SqlStatement,
 } from "./sql-database";
@@ -32,16 +36,25 @@ export interface HintWait {
   readonly dueAtMs: number;
 }
 
+const hintWaitRow = rowDecoder({
+  region_hint: requireText,
+  wait_ms: requireInteger,
+  due_at_ms: requireInteger,
+} satisfies QueryColumns<typeof HINT_WAIT_QUERIES.readWaits>);
+
 export async function readHintWaits(db: SqlDatabase): Promise<HintWait[]> {
   const { results } = await prepareBound(
     db,
     HINT_WAIT_QUERIES.readWaits.bound({}),
   ).all();
-  return results.map((row) => ({
-    regionHint: stringField(row, "region_hint"),
-    waitMs: integerField(row, "wait_ms"),
-    dueAtMs: integerField(row, "due_at_ms"),
-  }));
+  return results.map((raw) => {
+    const row = hintWaitRow(raw);
+    return {
+      regionHint: row.region_hint,
+      waitMs: row.wait_ms,
+      dueAtMs: row.due_at_ms,
+    };
+  });
 }
 
 // Writes a region hint's wait while `holder` holds the pass lease; false when

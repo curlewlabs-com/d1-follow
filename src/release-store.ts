@@ -3,9 +3,13 @@
 import { ledgerStatement } from "./ledger-store";
 import { RELEASE_QUERIES } from "./queries/release.generated";
 import {
-  integerField,
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import {
   prepareBound,
-  stringField,
   type SqlDatabase,
   type SqlStatement,
 } from "./sql-database";
@@ -41,12 +45,20 @@ export interface PendingRelease {
   readonly unregisteredAtMs: number;
 }
 
-export function pendingFromRow(row: unknown): PendingRelease {
+const pendingRow = rowDecoder({
+  name: requireText,
+  class_code: requireInteger,
+  object_id: requireText,
+  unregistered_at_ms: requireInteger,
+} satisfies QueryColumns<typeof RELEASE_QUERIES.readReleasePending>);
+
+export function pendingFromRow(raw: unknown): PendingRelease {
+  const row = pendingRow(raw);
   return {
-    name: stringField(row, "name"),
-    classCode: integerField(row, "class_code"),
-    objectId: stringField(row, "object_id"),
-    unregisteredAtMs: integerField(row, "unregistered_at_ms"),
+    name: row.name,
+    classCode: row.class_code,
+    objectId: row.object_id,
+    unregisteredAtMs: row.unregistered_at_ms,
   };
 }
 

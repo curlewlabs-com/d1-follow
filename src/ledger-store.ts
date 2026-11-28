@@ -7,11 +7,16 @@ import { LEDGER_KIND, type LedgerKind } from "./ledger-kind";
 import { MODE_CODE, type Mode } from "./mode-code";
 import { LEDGER_QUERIES } from "./queries/ledger.generated";
 import {
+  nullableColumn,
+  requireInteger,
+  requireRowObject,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import {
   CreatorStoreError,
-  field,
-  integerField,
   prepareBound,
-  stringField,
   type SqlDatabase,
   type SqlStatement,
 } from "./sql-database";
@@ -59,6 +64,15 @@ export interface LedgerEntry {
   readonly detail?: string;
 }
 
+const latestKindRow = rowDecoder<{ object_id: string; kind: number }>({
+  object_id: requireText,
+  kind: requireInteger,
+});
+
+const laneWatermarkRow = rowDecoder({
+  seq: nullableColumn(requireInteger),
+} satisfies QueryColumns<typeof LEDGER_QUERIES.lastCopiedLaneSeq>);
+
 // The kind of the latest ledger row naming each of `objectIds`, for those the
 // ledger names at all: what the ledger last said happened to the object.
 export async function readLedgerKinds(
@@ -70,15 +84,16 @@ export async function readLedgerKinds(
     .bind(JSON.stringify(objectIds))
     .all();
   const latest = new Map<string, LedgerKind>();
-  for (const row of results) {
-    if ((row as Record<string, unknown>)["kind"] === null) continue;
-    latest.set(stringField(row, "object_id"), ledgerKindField(row));
+  for (const raw of results) {
+    requireRowObject(raw);
+    if (raw["kind"] === null) continue;
+    const row = latestKindRow(raw);
+    latest.set(row.object_id, ledgerKindOf(row.kind));
   }
   return latest;
 }
 
-export function ledgerKindField(row: unknown): LedgerKind {
-  const code = integerField(row, "kind");
+export function ledgerKindOf(code: number): LedgerKind {
   const kind = (Object.keys(LEDGER_KIND) as LedgerKind[]).find(
     (k) => LEDGER_KIND[k] === code,
   );
@@ -155,7 +170,5 @@ export async function lastCopiedLaneSeq(
     LEDGER_QUERIES.lastCopiedLaneSeq.bound({ laneCode }),
   ).all();
   const [row] = results;
-  return row === undefined || field(row, "seq") === null
-    ? null
-    : integerField(row, "seq");
+  return row === undefined ? null : laneWatermarkRow(row).seq;
 }

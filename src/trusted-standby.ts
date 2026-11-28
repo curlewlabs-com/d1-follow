@@ -4,11 +4,12 @@
 import type { Colo } from "./colo";
 import { STANDBY_QUERIES } from "./queries/standby.generated";
 import {
-  integerField,
-  prepareBound,
-  stringField,
-  type SqlDatabase,
-} from "./sql-database";
+  requireInteger,
+  requireText,
+  rowDecoder,
+  type QueryColumns,
+} from "./row-decoder";
+import { prepareBound, type SqlDatabase } from "./sql-database";
 import { isTimeMs, trustedStamps, verificationWindowEndMs } from "./trust";
 
 export interface StandbyLookup {
@@ -34,6 +35,19 @@ export const STANDBY_SQL = {
   fromConfig: STANDBY_QUERIES.fromConfig.sql,
   fromHint: STANDBY_QUERIES.fromHint.sql,
 } as const;
+
+const standbyColumns = {
+  verified: requireInteger,
+  spare_verified: requireInteger,
+  name: requireText,
+} satisfies QueryColumns<typeof STANDBY_QUERIES.fromConfig>;
+const { name: standbyName, ...standbyStamps } =
+  standbyColumns satisfies QueryColumns<
+    typeof STANDBY_QUERIES.fromHint,
+    typeof standbyColumns
+  >;
+const standbyStampRow = rowDecoder(standbyStamps);
+const standbyNameRow = rowDecoder({ name: standbyName });
 
 export async function readTrustedStandby(
   db: SqlDatabase,
@@ -71,12 +85,13 @@ export async function readTrustedStandby(
   } = await prepareBound(db, query).all();
   if (row === undefined) return null;
 
+  const { verified, spare_verified: spareVerified } = standbyStampRow(row);
   const expiresAtMs = Math.min(
-    verificationWindowEndMs(integerField(row, "verified"), verifiedMaxAgeMs),
-    integerField(row, "spare_verified") + releaseAfterMs,
+    verificationWindowEndMs(verified, verifiedMaxAgeMs),
+    spareVerified + releaseAfterMs,
   );
   if (!Number.isSafeInteger(expiresAtMs)) {
     throw new RangeError("standby expiry exceeds the integer time range");
   }
-  return { name: stringField(row, "name"), expiresAtMs };
+  return { name: standbyNameRow(row).name, expiresAtMs };
 }
