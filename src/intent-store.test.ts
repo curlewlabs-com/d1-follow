@@ -111,6 +111,9 @@ describe("open intents", () => {
       objectId: "id-1",
       colo: ORD,
     });
+    expect(
+      (await readOpenIntents(db, AT_MS + 1)).map((intent) => intent.opId),
+    ).toEqual(["b"]);
     await registerSlot(
       db,
       { ...slot(STATELESS_CLASS, MIA, "slot-2"), objectId: "id-2" },
@@ -134,11 +137,23 @@ describe("open intents", () => {
   });
 
   // A pass resolves only intents from before it began, never its own.
-  test("lists only the intents written before the given time", async () => {
-    await begin("a", AT_MS);
-    await begin("b", AT_MS + 10);
+  test("lists only earlier intents, oldest first even when they commit out of order", async () => {
+    await begin("later", AT_MS + 5);
+    await begin("oldest", AT_MS);
+    await begin("this-pass", AT_MS + 10);
     expect(await readOpenIntents(db, AT_MS + 10)).toEqual([
-      { opId: "a", classCode: STATELESS_CLASS, name: "slot-1", atMs: AT_MS },
+      {
+        opId: "oldest",
+        classCode: STATELESS_CLASS,
+        name: "slot-2",
+        atMs: AT_MS,
+      },
+      {
+        opId: "later",
+        classCode: STATELESS_CLASS,
+        name: "slot-1",
+        atMs: AT_MS + 5,
+      },
     ]);
   });
 
