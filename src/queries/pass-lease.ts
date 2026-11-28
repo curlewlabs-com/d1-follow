@@ -1,9 +1,13 @@
-// Build-time updates that extend or release a pass's lease.
+// Build-time queries and predicates for the pass lease.
 import {
   and,
   buildQuery,
+  count,
   equalsConstant,
   eqParam,
+  exists,
+  project,
+  select,
   setParam,
   update,
 } from "@curlewlabs-com/d1-typed-query";
@@ -14,6 +18,12 @@ const heldBy = and([
   equalsConstant(pass.id, 1),
   eqParam(pass.holder, "holder"),
 ]);
+
+// Cross-table writes use the same holder check inside their statement, so a
+// stale pass cannot act between checking ownership and taking the write.
+export const holdsPassLease = exists(
+  select({ from: pass, columns: [project(count(1))], where: heldBy }),
+);
 
 export const PASS_LEASE_QUERIES = {
   renewPass: buildQuery(
