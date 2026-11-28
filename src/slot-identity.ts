@@ -9,7 +9,7 @@ import {
   integerField,
   type SqlDatabase,
   type SqlStatement,
-} from "./creator-store";
+} from "./sql-database";
 
 const registeredByName =
   "SELECT class_code FROM (SELECT name, class_code FROM follow_slot UNION ALL SELECT name, class_code FROM follow_spare) WHERE name = ?1";

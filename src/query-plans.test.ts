@@ -16,7 +16,13 @@ import {
 import { CREATOR_APP_SQL } from "./app-lane-reads";
 import { AUDIT_SQL } from "./audit-reads";
 import { CANDIDATE_SQL } from "./candidate-store";
-import { CREATOR_SQL } from "./creator-store";
+import { REGISTRY_SQL } from "./registry-store";
+import { LEDGER_SQL } from "./ledger-store";
+import { MODE_SQL } from "./mode-store";
+import { INTENT_SQL } from "./intent-store";
+import { RELEASE_SQL } from "./release-store";
+import { BACKOFF_SQL } from "./backoff-store";
+import { NAME_COUNTER_SQL } from "./name-counter";
 import { HINT_WAIT_SQL } from "./hint-wait-store";
 import { LANE_TARGET_SQL } from "./lane-target-store";
 import { PASS_LEASE_SQL } from "./pass-lease";
@@ -76,7 +82,13 @@ const CREATOR_DATABASE: Sweep = {
   schema: "../schema/creator.sql",
   registries: {
     AUDIT_SQL,
-    CREATOR_SQL,
+    REGISTRY_SQL,
+    LEDGER_SQL,
+    MODE_SQL,
+    INTENT_SQL,
+    RELEASE_SQL,
+    BACKOFF_SQL,
+    NAME_COUNTER_SQL,
     CANDIDATE_SQL,
     HINT_WAIT_SQL,
     LANE_TARGET_SQL,
@@ -86,15 +98,15 @@ const CREATOR_DATABASE: Sweep = {
     STANDBY_SQL,
   },
   tableScans: {
-    "CREATOR_SQL.readSlots: follow_slot: SCAN follow_slot USING INDEX sqlite_autoindex_follow_slot_3":
+    "REGISTRY_SQL.readSlots: follow_slot: SCAN follow_slot USING INDEX sqlite_autoindex_follow_slot_3":
       "a row per class and colo it holds a slot in",
-    "CREATOR_SQL.readModes: follow_mode: SCAN follow_mode":
+    "MODE_SQL.readModes: follow_mode: SCAN follow_mode":
       "a row per class and lane",
-    "CREATOR_SQL.readOpenIntents: follow_open_intent: SCAN follow_open_intent":
+    "INTENT_SQL.readOpenIntents: follow_open_intent: SCAN follow_open_intent":
       "a class with unresolved attempts opens no more (creator.ts)",
-    "CREATOR_SQL.readReleasePending: follow_release_pending: SCAN follow_release_pending":
+    "RELEASE_SQL.readReleasePending: follow_release_pending: SCAN follow_release_pending":
       "intentional whole-queue read for the census and operator tooling, outside the creator pass",
-    "CREATOR_SQL.readBackoff: follow_backoff: SCAN follow_backoff":
+    "BACKOFF_SQL.readBackoff: follow_backoff: SCAN follow_backoff":
       "a row per class",
     "CANDIDATE_SQL.readColos: follow_colo: SCAN follow_colo":
       "a row per candidate colo",
@@ -108,7 +120,7 @@ const CREATOR_DATABASE: Sweep = {
       "the pass enforces per-class quotas and removes spares outside the known primary colo (creator-spares.ts)",
   },
   derivedScans: {
-    "CREATOR_SQL.readLedgerByObjects": {
+    "LEDGER_SQL.readLedgerByObjects": {
       reason: "each ID supplied by the census gets an indexed ledger seek",
       plan: [
         [null, "SCAN requested VIRTUAL TABLE INDEX 1:"],
@@ -119,7 +131,7 @@ const CREATOR_DATABASE: Sweep = {
         ],
       ],
     },
-    "CREATOR_SQL.readReleaseDue": {
+    "RELEASE_SQL.readReleaseDue": {
       reason:
         "an independent list expands the configured protected names and lane holders",
       plan: [
@@ -157,7 +169,7 @@ const CREATOR_DATABASE: Sweep = {
       "MAX walks the candidate colos, a row per colo",
   },
   walkedFilters: {
-    "CREATOR_SQL.readReleaseDue: SEARCH follow_release_pending USING INDEX follow_release_pending_due (class_code=?): <expr>(Found), unregistered_at_ms(Gt ?)":
+    "RELEASE_SQL.readReleaseDue: SEARCH follow_release_pending USING INDEX follow_release_pending_due (class_code=?): <expr>(Found), unregistered_at_ms(Gt ?)":
       "LIMIT caps returned releases. Retry order can also walk kept rows and rows still waiting out the greater of the class delay and lane settle floor (creator.ts)",
     [`STANDBY_SQL.fromConfig: ${standbyWalk}`]:
       "the class keeps a configured number of spares in the primary's colo",
@@ -165,7 +177,7 @@ const CREATOR_DATABASE: Sweep = {
       "the class keeps a configured number of spares in the primary's colo",
   },
   indexOrdered: [
-    "CREATOR_SQL.readLaneModeChanges",
+    "MODE_SQL.readLaneModeChanges",
     "STANDBY_SQL.fromConfig",
     "STANDBY_SQL.fromHint",
   ],

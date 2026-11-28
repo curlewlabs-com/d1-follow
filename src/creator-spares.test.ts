@@ -7,7 +7,8 @@ import { LANE_HANDOFF_SETTLE_MS } from "./lane";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readSlots, readSpares, trustedAt } from "@curlewlabs-com/d1-follow";
 import type { Colo } from "./colo";
-import { readReleasePending, stampVerified } from "./creator-store";
+import { readReleasePending } from "./release-store";
+import { stampVerified } from "./registry-store";
 import {
   CreatorWorld,
   SCHEDULER,

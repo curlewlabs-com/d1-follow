@@ -1,0 +1,114 @@
+// The current class and lane modes (schema/creator.sql's follow_mode).
+// Mode changes go in the ledger in the same batch so a lane can read its history.
+import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
+import { MODE_CODE, type Mode } from "./mode-code";
+import {
+  CreatorStoreError,
+  integerField,
+  type SqlDatabase,
+} from "./sql-database";
+
+export const MODE_SQL = {
+  readModes: "SELECT subject_kind, subject_code, mode FROM follow_mode",
+  readLaneModeChanges: `SELECT at_ms, mode FROM follow_ledger WHERE kind = ${LEDGER_KIND.mode_changed} AND lane_code = ? ORDER BY at_ms DESC LIMIT ?`,
+  setMode:
+    "INSERT INTO follow_mode (subject_kind, subject_code, mode, changed_at_ms) VALUES (?, ?, ?, ?) ON CONFLICT (subject_kind, subject_code) DO UPDATE SET mode = excluded.mode, changed_at_ms = excluded.changed_at_ms",
+} as const;
+
+export type SubjectKind = "class" | "lane";
+
+const SUBJECT_KIND_CODE: Readonly<Record<SubjectKind, number>> = {
+  class: 1,
+  lane: 2,
+};
+
+export interface ModeTable {
+  // A class or lane with no row is in shadow: nothing acts until a mode
+  // is set.
+  modeOf(kind: SubjectKind, code: number): Mode;
+}
+
+export async function readModes(db: SqlDatabase): Promise<ModeTable> {
+  const { results } = await db.prepare(MODE_SQL.readModes).all();
+  const modes = new Map<string, Mode>();
+  for (const row of results) {
+    modes.set(
+      `${integerField(row, "subject_kind")}:${integerField(row, "subject_code")}`,
+      modeField(row),
+    );
+  }
+  return {
+    modeOf: (kind, code) =>
+      modes.get(`${SUBJECT_KIND_CODE[kind]}:${code}`) ?? "shadow",
+  };
+}
+
+function modeField(row: unknown): Mode {
+  const code = integerField(row, "mode");
+  if (code === MODE_CODE.act) return "act";
+  if (code === MODE_CODE.shadow) return "shadow";
+  throw new CreatorStoreError(`mode is not a mode code: ${code}`);
+}
+
+export interface ModeChange {
+  readonly atMs: number;
+  readonly mode: Mode;
+}
+
+// A lane's newest mode changes from the ledger, at most `limit`, oldest first:
+// the mode table says what a lane's mode is, and only these say what it was.
+// With no row, it never left shadow. The ledger keeps them for the life
+// of the environment, so the caller says how far back it needs to reach; a
+// caller asking what the mode was at an instant older than every row returned
+// does not know, and must not read that as shadow having been proved.
+export async function readLaneModeChanges(
+  db: SqlDatabase,
+  laneCode: number,
+  limit: number,
+): Promise<readonly ModeChange[]> {
+  const { results } = await db
+    .prepare(MODE_SQL.readLaneModeChanges)
+    .bind(laneCode, limit)
+    .all();
+  return results
+    .map((row) => ({
+      atMs: integerField(row, "at_ms"),
+      mode: modeField(row),
+    }))
+    .reverse();
+}
+
+// Sets a class's or lane's mode with its ledger row, in one batch.
+export async function setMode(
+  db: SqlDatabase,
+  change: {
+    readonly kind: SubjectKind;
+    readonly code: number;
+    readonly mode: Mode;
+    readonly opId: string;
+    readonly atMs: number;
+    // Why, for whoever reads the ledger later.
+    readonly detail?: string;
+  },
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare(MODE_SQL.setMode)
+      .bind(
+        SUBJECT_KIND_CODE[change.kind],
+        change.code,
+        MODE_CODE[change.mode],
+        change.atMs,
+      ),
+    ledgerStatement(db, {
+      opId: change.opId,
+      atMs: change.atMs,
+      kind: "mode_changed",
+      ...(change.kind === "class"
+        ? { classCode: change.code }
+        : { laneCode: change.code }),
+      mode: change.mode,
+      ...(change.detail === undefined ? {} : { detail: change.detail }),
+    }),
+  ]);
+}

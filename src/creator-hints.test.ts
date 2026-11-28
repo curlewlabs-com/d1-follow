@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readCandidateColos } from "./candidate-store";
 import type { Colo } from "./colo";
 import type { CreatorClass, CreatorPassReport } from "./creator";
-import { LEDGER_KIND, registerSlot, setMode } from "./creator-store";
+import { LEDGER_KIND } from "./ledger-store";
+import { registerSlot } from "./registry-store";
+import { setMode } from "./mode-store";
 import {
   AMS,
   CreatorWorld,

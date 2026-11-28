@@ -8,7 +8,7 @@
 // object, a result a replica served, and a result without a well-formed colo
 // all teach nothing. A replica cannot say where the primary is.
 import { parseColo, type Colo } from "./colo";
-import type { SqlDatabase } from "./creator-store";
+import type { SqlDatabase } from "./sql-database";
 
 // One primary-served result, and when the caller's clock saw it.
 export interface PrimarySighting {

@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { takeCensus, type CensusInput } from "./census";
 import type { Colo } from "./colo";
-import type { Slot } from "./creator-store";
+import type { Slot } from "./registry-store";
 
 const MIA = "MIA" as Colo;
 
