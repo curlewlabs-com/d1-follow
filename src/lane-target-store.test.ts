@@ -44,6 +44,7 @@ describe("lane targets", () => {
     const spare = {
       ...slot(LANE_CLASS, MIA, "lane-spare-01"),
       registeredAtMs: 0,
+      verifiedAtMs: AT_MS,
     };
     await registerSlot(db, slot(LANE_CLASS, MIA, "lane-slot-03"), {
       opId: "a",

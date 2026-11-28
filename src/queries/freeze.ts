@@ -12,6 +12,7 @@ import { SPARE_QUERIES } from "./spare";
 import { REGISTRY_QUERIES } from "./registry";
 import { SLOT_IDENTITY_QUERIES } from "./slot-identity";
 import { LEDGER_QUERIES } from "./ledger";
+import { LANE_TARGET_QUERIES } from "./lane-target";
 
 const registries = [
   {
@@ -68,6 +69,11 @@ const registries = [
     module: "ledger",
     exportName: "LEDGER_QUERIES",
     registry: LEDGER_QUERIES,
+  },
+  {
+    module: "lane-target",
+    exportName: "LANE_TARGET_QUERIES",
+    registry: LANE_TARGET_QUERIES,
   },
 ];
 
