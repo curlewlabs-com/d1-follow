@@ -4,8 +4,9 @@
 import type { Colo } from "./colo";
 import type { CreatorClass, CreatorPassDeps, ReportedObject } from "./creator";
 import type { PassCandidates } from "./creator-candidates";
-import type { ModeTable, Slot } from "./creator-store";
+import type { ModeTable } from "./mode-store";
 import type { PrimaryPlacement } from "./primary-colo";
+import type { Slot } from "./registry-store";
 
 export interface PassFence {
   // Guarded writes name this lease holder.

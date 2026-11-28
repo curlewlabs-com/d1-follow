@@ -17,14 +17,11 @@ import { releaseDueObjects } from "./creator-release";
 import { resolveOpenIntents } from "./creator-resolve";
 import { observeSlots } from "./creator-slots";
 import { observeSpares, settleSpares } from "./creator-spares";
-import {
-  readModes,
-  readSlots,
-  type Slot,
-  type SqlDatabase,
-} from "./creator-store";
+import { readModes } from "./mode-store";
 import { claimPass, LeaseLost, releasePass, renewPass } from "./pass-lease";
 import { readPrimary, type PrimaryPlacement } from "./primary-colo";
+import { readSlots, type Slot } from "./registry-store";
+import type { SqlDatabase } from "./sql-database";
 
 // What the creator needs from one of the app's object classes.
 export interface CreatorClass {

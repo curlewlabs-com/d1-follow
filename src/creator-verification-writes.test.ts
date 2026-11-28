@@ -2,7 +2,7 @@
 // Coverage must follow that persisted value through moves and registrations.
 import { readSlots, readSpares } from "@curlewlabs-com/d1-follow";
 import { expect, test } from "bun:test";
-import { stampVerified } from "./creator-store";
+import { stampVerified } from "./registry-store";
 import {
   CreatorWorld,
   IAD,

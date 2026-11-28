@@ -7,11 +7,9 @@
 // only its missing marker says it is no longer held ready.
 import type { Colo } from "./colo";
 import type { CreatorClass, ObserveResult, ReportedObject } from "./creator";
-import {
-  restampReleasePending,
-  type Slot,
-  type SqlDatabase,
-} from "./creator-store";
+import { restampReleasePending } from "./release-store";
+import type { Slot } from "./registry-store";
+import type { SqlDatabase } from "./sql-database";
 import {
   promoteSpare,
   readSpares,

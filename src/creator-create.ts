@@ -1,29 +1,26 @@
 // Creates and places slots through paced probes and budgeted attempts. Intent
 // resolution uses the same keep and spend decisions so a retried placement
 // updates the same pass state as a new one.
+import {
+  clearBackoff,
+  readBackoff,
+  setBackoff,
+  type Backoff,
+} from "./backoff-store";
 import { readNewestCandidateAtMs } from "./candidate-store";
 import type { Colo } from "./colo";
 import type { CreatorClass, CreatorConfig } from "./creator";
 import { nextHintWait, paceHint } from "./creator-hints";
 import type { CreatorPassState } from "./creator-pass-state";
 import {
-  beginCreation,
-  clearBackoff,
-  readBackoff,
-  recordSpentName,
-  registerSlot,
-  setBackoff,
-  stampVerified,
-  type Backoff,
-  type Slot,
-} from "./creator-store";
-import {
   deleteHintWait,
   readHintWaits,
   writeHintWait,
 } from "./hint-wait-store";
+import { beginCreation, recordSpentName } from "./intent-store";
 import { passReading } from "./pass-clock";
 import { LeaseLost } from "./pass-lease";
+import { registerSlot, stampVerified, type Slot } from "./registry-store";
 import { registerSpare, stampSpareVerified } from "./spare-store";
 
 // What a kept object becomes: its colo's base slot, or a spare beside the

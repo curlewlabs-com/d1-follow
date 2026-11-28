@@ -7,12 +7,12 @@ import type { Colo } from "./colo";
 import type { CreatorClass, ObserveResult, ReportedObject } from "./creator";
 import {
   moveSlot,
-  restampReleasePending,
   stampVerified,
   unregisterSlot,
   type Slot,
-  type SqlDatabase,
-} from "./creator-store";
+} from "./registry-store";
+import { restampReleasePending } from "./release-store";
+import type { SqlDatabase } from "./sql-database";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

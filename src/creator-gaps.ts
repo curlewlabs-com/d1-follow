@@ -2,7 +2,7 @@
 // keep a registration occupied without counting it as a trusted slot.
 import type { Colo } from "./colo";
 import type { CreatorPassState } from "./creator-pass-state";
-import type { Slot } from "./creator-store";
+import type { Slot } from "./registry-store";
 import { trustedAt } from "./trust";
 
 export function reportGaps(pass: CreatorPassState): void {

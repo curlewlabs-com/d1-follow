@@ -28,23 +28,22 @@ export { readSlotNamed, readSlotsIn } from "./lane-target-store";
 export {
   LEDGER_KIND,
   ledgerStatement,
-  readLaneModeChanges,
   readLedgerKinds,
-  readModes,
-  readReleasePending,
-  readSlots,
-  setMode,
   type LedgerEntry,
   type LedgerKind,
-  type Mode,
+} from "./ledger-store";
+export {
+  readLaneModeChanges,
+  readModes,
+  setMode,
   type ModeChange,
   type ModeTable,
-  type PendingRelease,
-  type Slot,
-  type SqlDatabase,
-  type SqlStatement,
   type SubjectKind,
-} from "./creator-store";
+} from "./mode-store";
+export { readReleasePending, type PendingRelease } from "./release-store";
+export { readSlots, type Slot } from "./registry-store";
+export type { Mode } from "./mode-code";
+export type { SqlDatabase, SqlStatement } from "./sql-database";
 export { readSpares } from "./spare-store";
 export { trustedAt, trustedUntilMs } from "./trust";
 export {

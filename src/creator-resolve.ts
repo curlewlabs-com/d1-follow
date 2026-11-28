@@ -5,7 +5,7 @@ import type { Colo } from "./colo";
 import { creationRole, keepCreation, spendCreation } from "./creator-create";
 import type { CreatorPassState } from "./creator-pass-state";
 import { mayEmpty } from "./creator-release";
-import { readOpenIntents } from "./creator-store";
+import { readOpenIntents } from "./intent-store";
 import { LeaseLost } from "./pass-lease";
 
 export async function resolveOpenIntents(

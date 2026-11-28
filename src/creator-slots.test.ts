@@ -5,7 +5,9 @@
 // second slot of a class in a colo.
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Colo } from "./colo";
-import { LEDGER_KIND, readReleasePending, readSlots } from "./creator-store";
+import { LEDGER_KIND } from "./ledger-store";
+import { readReleasePending } from "./release-store";
+import { readSlots } from "./registry-store";
 import {
   CreatorWorld,
   SCHEDULER,

@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Colo } from "./colo";
-import { moveSlot, unregisterSlot, readReleasePending } from "./creator-store";
+import { moveSlot, unregisterSlot } from "./registry-store";
+import { readReleasePending } from "./release-store";
 import { unregisterSpare, promoteSpare } from "./spare-store";
 import { sqliteHandle } from "./sqlite-test-handle";
 import { readTrustedStandby, type StandbyLookup } from "./trusted-standby";

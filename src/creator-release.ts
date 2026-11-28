@@ -3,9 +3,9 @@
 // can empty an object.
 import { readLaneHolders } from "./app-lane-reads";
 import type { CreatorPassState } from "./creator-pass-state";
-import { beginRelease, readReleaseDue, recordReleased } from "./creator-store";
 import { LANE_HANDOFF_SETTLE_MS } from "./lane";
 import { LeaseLost } from "./pass-lease";
+import { beginRelease, readReleaseDue, recordReleased } from "./release-store";
 
 // The names no release may empty: the app's protected names and each lane's
 // holder. Read once a pass, when the first release needs it, and shared by

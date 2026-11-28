@@ -2,7 +2,7 @@
 // keeps the watermark so a pass resumes from the last recorded sequence.
 import { readLaneChangesAfter } from "./app-lane-reads";
 import type { CreatorPassState } from "./creator-pass-state";
-import { lastCopiedLaneSeq, recordLaneChange } from "./creator-store";
+import { lastCopiedLaneSeq, recordLaneChange } from "./ledger-store";
 
 // The most change-log rows copied per lane per pass. A handoff happens at most
 // once per threshold, so a pass that finds more is catching up after an outage

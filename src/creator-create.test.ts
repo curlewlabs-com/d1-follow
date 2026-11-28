@@ -5,7 +5,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CreatorClass } from "./creator";
 import { readCandidateColos, readRegionHints } from "./candidate-store";
-import { readBackoff, readOpenIntents } from "./creator-store";
+import { readBackoff } from "./backoff-store";
+import { readOpenIntents } from "./intent-store";
 import {
   AMS,
   CreatorWorld,

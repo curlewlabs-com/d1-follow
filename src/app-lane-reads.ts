@@ -4,9 +4,9 @@ import {
   field,
   integerField,
   stringField,
-  type LaneChangedBy,
   type SqlDatabase,
-} from "./creator-store";
+} from "./sql-database";
+import type { LaneChangedBy } from "./ledger-store";
 import { LANE_CHANGED_BY } from "./lane";
 
 // Planned against schema/lane.sql rather than creator.sql. Each reads by the

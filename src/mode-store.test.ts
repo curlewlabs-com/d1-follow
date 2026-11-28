@@ -1,15 +1,10 @@
 // The creator's modes on real SQLite with schema/creator.sql applied: what a
 // class's or lane's mode is, and what it was. They touch follow_mode and the
-// ledger's mode rows alone, so they build and run apart from the registry and
-// the release queue creator-store.test.ts covers.
+// ledger's mode rows alone.
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
-import {
-  readLaneModeChanges,
-  readModes,
-  setMode,
-  type SqlDatabase,
-} from "./creator-store";
+import { readLaneModeChanges, readModes, setMode } from "./mode-store";
+import type { SqlDatabase } from "./sql-database";
 import { sqliteHandle } from "./sqlite-test-handle";
 
 const AT_MS = Date.UTC(2026, 9, 5, 23, 0, 0);
