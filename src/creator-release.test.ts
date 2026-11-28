@@ -3,7 +3,7 @@
 // creator-test-harness.ts sets up.
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CreatorClass } from "./creator";
-import { readReleasePending } from "./creator-store";
+import { readReleasePending } from "./release-store";
 import { LANE_HANDOFF_SETTLE_MS } from "./lane";
 import {
   CreatorWorld,

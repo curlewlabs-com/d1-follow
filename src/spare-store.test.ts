@@ -1,22 +1,19 @@
 // The spare table's statements (schema/creator.sql's follow_spare), run against
-// real SQLite with the schema applied, as creator-store.test.ts runs the
-// registry's. These own the spares' rows and the identity a base slot and a
-// spare share (follow_slot_name); the base registry's own behavior is
-// creator-store.test.ts's.
+// real SQLite with the schema applied. The identity tests exercise the name
+// hold a base slot and a spare share (follow_slot_name).
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Colo } from "./colo";
 import { sqliteHandle } from "./sqlite-test-handle";
+import { beginCreation, readOpenIntents } from "./intent-store";
+import { readReleasePending } from "./release-store";
 import {
-  beginCreation,
-  readOpenIntents,
-  readReleasePending,
   readSlots,
   registerSlot,
   stampVerified,
   unregisterSlot,
-  type SqlDatabase,
-} from "./creator-store";
+} from "./registry-store";
+import type { SqlDatabase } from "./sql-database";
 import {
   promoteSpare,
   readSpares,

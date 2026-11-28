@@ -8,7 +8,9 @@
 // Pure: the app reads its namespace listings, the creator's tables and the
 // names it knows, and hands them here. Nothing is released; a sweep would be a
 // decision of its own.
-import type { LedgerKind, PendingRelease, Slot } from "./creator-store";
+import type { LedgerKind } from "./ledger-store";
+import type { PendingRelease } from "./release-store";
+import type { Slot } from "./registry-store";
 
 // One object from a namespace listing, under the app's name for its class.
 export interface ListedObject {

@@ -10,7 +10,7 @@ import {
   readRegionHints,
 } from "./candidate-store";
 import type { Colo } from "./colo";
-import type { SqlDatabase } from "./creator-store";
+import type { SqlDatabase } from "./sql-database";
 import { LeaseLost } from "./pass-lease";
 import type { PrimaryPlacement } from "./primary-colo";
 

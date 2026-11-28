@@ -2,7 +2,7 @@
 // supplies the destination. A routing hint also needs a registered
 // base, so a stale routing hint cannot authorize a retry after its slot is gone.
 import type { Colo } from "./colo";
-import { integerField, stringField, type SqlDatabase } from "./creator-store";
+import { integerField, stringField, type SqlDatabase } from "./sql-database";
 import { isTimeMs, trustedStamps, verificationWindowEndMs } from "./trust";
 
 export interface StandbyLookup {

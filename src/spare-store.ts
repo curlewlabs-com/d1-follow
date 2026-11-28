@@ -2,21 +2,14 @@
 // an object of a class kept beside its base slot in the primary's colo (README
 // sec."Spare slots in a table of their own"), which a verified spare can
 // become.
-import {
-  CREATOR_SQL,
-  LEDGER_KIND,
-  ledgerStatement,
-  returnedRows,
-  returnedVerification,
-  slotFromRow,
-  type Slot,
-  type SqlDatabase,
-} from "./creator-store";
+import { INTENT_SQL } from "./intent-store";
+import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
+import { returnedRows, type SqlDatabase } from "./sql-database";
+import { returnedVerification, slotFromRow, type Slot } from "./registry-store";
 import type { Colo } from "./colo";
 import { holdIdentity, releaseIdentity } from "./slot-identity";
 
-// Every statement this module runs, beside the store's CREATOR_SQL, so the
-// store's tests check each one's query plan the same way.
+// Keep these statements together so the creator's plan suite checks them.
 export const SPARE_SQL = {
   // The spares (schema/creator.sql's follow_spare), in the registry's own
   // order: registration time, then name.
@@ -84,7 +77,7 @@ export async function registerSpare(
       colo: spare.colo,
     }),
     ...(record.kind === "created"
-      ? [db.prepare(CREATOR_SQL.closeIntent).bind(record.opId)]
+      ? [db.prepare(INTENT_SQL.closeIntent).bind(record.opId)]
       : []),
   ]);
 }

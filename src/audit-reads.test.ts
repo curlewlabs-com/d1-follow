@@ -1,7 +1,7 @@
 // The audit's reads of the creator's database, written as an app's test would
 // be: it imports only the package's two entries, applies the testing entry's
 // schema text, and seeds with the testing entry's writes. Each statement's
-// plan is checked with the store's (creator-store.test.ts).
+// plan is checked in creator-query-plans.test.ts.
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import {

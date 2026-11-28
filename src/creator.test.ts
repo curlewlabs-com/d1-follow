@@ -5,13 +5,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Colo } from "./colo";
 import type { CreatorClass } from "./creator";
-import {
-  readBackoff,
-  readOpenIntents,
-  readReleasePending,
-  readSlots,
-  stampVerified,
-} from "./creator-store";
+import { readBackoff } from "./backoff-store";
+import { readOpenIntents } from "./intent-store";
+import { readReleasePending } from "./release-store";
+import { readSlots, stampVerified } from "./registry-store";
 import {
   CreatorWorld,
   DEN,

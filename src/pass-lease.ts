@@ -2,8 +2,8 @@
 // the pass that holds it and until when, so invocations that overlap never fill
 // the same gap twice. It owns that table alone, the condition other writes
 // guard on included, and the error a pass raises on finding the lease taken,
-// and runs over the store's statement handle (creator-store.ts's SqlDatabase).
-import type { SqlDatabase } from "./creator-store";
+// and runs over the shared statement handle (sql-database.ts).
+import type { SqlDatabase } from "./sql-database";
 
 // True while the pass bound to its one parameter, the lease's holder, still
 // holds the lease. A write that a pass which lost its lease must not make

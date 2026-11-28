@@ -12,7 +12,7 @@ import {
   returnedRows,
   stringField,
   type SqlDatabase,
-} from "./creator-store";
+} from "./sql-database";
 import { HINT_WAIT_SQL } from "./hint-wait-store";
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 

@@ -7,15 +7,12 @@ import {
   CreatorStoreError,
   field,
   integerField,
-  ledgerKindField,
-  pendingFromRow,
-  slotFromRow,
   stringField,
-  type LedgerKind,
-  type PendingRelease,
-  type Slot,
   type SqlDatabase,
-} from "./creator-store";
+} from "./sql-database";
+import { ledgerKindField, type LedgerKind } from "./ledger-store";
+import { pendingFromRow, type PendingRelease } from "./release-store";
+import { slotFromRow, type Slot } from "./registry-store";
 
 // Every statement this module runs, so the store's tests check each one's
 // query plan the same way as the store's own.

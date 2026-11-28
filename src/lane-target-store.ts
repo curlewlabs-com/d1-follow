@@ -7,7 +7,8 @@
 // own"). A handoff goes ahead only while its target is trusted, which the
 // caller judges with trust.ts's rule.
 import type { Colo } from "./colo";
-import { slotFromRow, type Slot, type SqlDatabase } from "./creator-store";
+import { slotFromRow, type Slot } from "./registry-store";
+import type { SqlDatabase } from "./sql-database";
 
 // Every statement this module runs, so the store's tests check each one's
 // query plan the same way as the store's own.

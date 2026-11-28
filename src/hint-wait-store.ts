@@ -7,7 +7,7 @@ import {
   returnedRows,
   stringField,
   type SqlDatabase,
-} from "./creator-store";
+} from "./sql-database";
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 
 // Every statement this module runs, and the one candidate-store.ts runs in its
