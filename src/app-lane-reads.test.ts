@@ -46,6 +46,8 @@ test("reads ordered changes and current holders from the app database", async ()
   recordLane.run(1, "current", 3, AT_MS + 3, LANE_CHANGED_BY.operator);
   recordLane.run(2, "other-current", 2, AT_MS + 1, LANE_CHANGED_BY.handed_off);
 
+  // The lane index can appear ordered even if the query drops ORDER BY.
+  sqlite.run("PRAGMA reverse_unordered_selects = ON");
   expect(await readLaneChangesAfter(appDb, 1, 1, 1)).toEqual([
     {
       laneCode: 1,
