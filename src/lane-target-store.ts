@@ -8,17 +8,19 @@
 // caller judges with trust.ts's rule.
 import type { Colo } from "./colo";
 import { slotFromRow, type Slot } from "./registry-store";
-import type { SqlDatabase } from "./sql-database";
+import { LANE_TARGET_QUERIES } from "./queries/lane-target.generated";
+import { prepareBound, type SqlDatabase } from "./sql-database";
 
 // Every statement this module runs, so the query-plan test
 // (query-plans.test.ts) checks each one's plan beside the store's own.
 export const LANE_TARGET_SQL = {
+  // The generated derived alias changes the co-routine and scan names
+  // covered by this statement's plan allowance.
   readSlotsIn:
     "SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM (SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms, 0 AS spare FROM follow_slot UNION ALL SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms, 1 FROM follow_spare) WHERE class_code = ? AND colo = ? ORDER BY spare, registered_at_ms, name",
   // A name is held once across the tables (follow_slot_name), so this answers
   // at most one row.
-  readSlotNamed:
-    "SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM (SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM follow_slot UNION ALL SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM follow_spare) WHERE name = ?",
+  readSlotNamed: LANE_TARGET_QUERIES.readSlotNamed.sql,
 } as const;
 
 // A class's slots in one colo, the base slot before its spares.
@@ -40,10 +42,10 @@ export async function readSlotNamed(
   db: SqlDatabase,
   name: string,
 ): Promise<Slot | null> {
-  const { results } = await db
-    .prepare(LANE_TARGET_SQL.readSlotNamed)
-    .bind(name)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    LANE_TARGET_QUERIES.readSlotNamed.bound({ name }),
+  ).all();
   const [row] = results;
   return row === undefined ? null : slotFromRow(row);
 }
