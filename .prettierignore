@@ -12,3 +12,4 @@ src/queries/registry.generated.ts
 src/queries/slot-identity.generated.ts
 src/queries/ledger.generated.ts
 src/queries/lane-target.generated.ts
+src/queries/standby.generated.ts
