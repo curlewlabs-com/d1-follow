@@ -9,7 +9,7 @@ import {
   project,
   select,
 } from "@curlewlabs-com/d1-typed-query";
-import { LEDGER_KIND } from "../ledger-store";
+import { LEDGER_KIND } from "../ledger-kind";
 import { creatorTables } from "./creator-schema";
 
 const { follow_mode: mode, follow_ledger: ledger } = creatorTables;

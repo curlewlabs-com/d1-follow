@@ -3,31 +3,21 @@
 // and the creator copies the app's lane changes by sequence.
 import type { Colo } from "./colo";
 import { LANE_CHANGED_BY } from "./lane";
+import { LEDGER_KIND, type LedgerKind } from "./ledger-kind";
 import { MODE_CODE, type Mode } from "./mode-code";
+import { LEDGER_QUERIES } from "./queries/ledger.generated";
 import {
   CreatorStoreError,
   field,
   integerField,
+  prepareBound,
   stringField,
   type SqlDatabase,
   type SqlStatement,
 } from "./sql-database";
 
-// The codes schema/creator.sql's follow_ledger.kind holds.
-export const LEDGER_KIND = {
-  creation_intent: 1,
-  created: 2,
-  name_spent: 3,
-  verified: 4,
-  unregistered: 5,
-  release_intent: 6,
-  released: 7,
-  lane_changed: 8,
-  seeded: 9,
-  mode_changed: 10,
-} as const;
+export { LEDGER_KIND, type LedgerKind } from "./ledger-kind";
 
-export type LedgerKind = keyof typeof LEDGER_KIND;
 export type LaneChangedBy = keyof typeof LANE_CHANGED_BY;
 
 export const LEDGER_SQL = {
@@ -37,15 +27,17 @@ export const LEDGER_SQL = {
   // grouped max(id) would return one row too, but SQLite drops its min/max
   // shortcut under GROUP BY and reads the whole history. An object the ledger
   // never names comes back with a null kind, which readLedgerKinds leaves out;
-  // filtering it here would run the seek a second time.
+  // filtering it here would run the seek a second time. The builder requires
+  // a ceiling that the census's JSON list does not have.
   readLedgerByObjects:
     "SELECT requested.value AS object_id, (SELECT kind FROM follow_ledger WHERE follow_ledger.object_id = requested.value ORDER BY follow_ledger.id DESC LIMIT 1) AS kind FROM json_each(?) AS requested",
+  // The frozen INSERT SELECT forms for the ledger writes add a constant-row scan.
   appendLedger:
     "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo, lane_code, lane_seq, from_name, changed_by, mode, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   // The conflict target names schema/creator.sql's partial index, whose
   // WHERE has to match it.
   copyLaneChange: `INSERT INTO follow_ledger (op_id, at_ms, kind, name, lane_code, lane_seq, from_name, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (lane_code, lane_seq) WHERE kind = ${LEDGER_KIND.lane_changed} DO NOTHING`,
-  lastCopiedLaneSeq: `SELECT max(lane_seq) AS seq FROM follow_ledger WHERE kind = ${LEDGER_KIND.lane_changed} AND lane_code = ?`,
+  lastCopiedLaneSeq: LEDGER_QUERIES.lastCopiedLaneSeq.sql,
 } as const;
 
 // One ledger row. Which fields a kind carries is schema/creator.sql's per-kind
@@ -158,10 +150,10 @@ export async function lastCopiedLaneSeq(
   db: SqlDatabase,
   laneCode: number,
 ): Promise<number | null> {
-  const { results } = await db
-    .prepare(LEDGER_SQL.lastCopiedLaneSeq)
-    .bind(laneCode)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    LEDGER_QUERIES.lastCopiedLaneSeq.bound({ laneCode }),
+  ).all();
   const [row] = results;
   return row === undefined || field(row, "seq") === null
     ? null

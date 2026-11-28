@@ -98,6 +98,23 @@ describe("lane changes", () => {
     ]);
   });
 
+  // A copied sequence in another lane cannot advance this lane's checkpoint
+  // and make it skip its own unrecorded changes.
+  test("each lane reads its own watermark when another lane is ahead", async () => {
+    await recordLaneChange(db, { opId: "first", ...seeded });
+    await recordLaneChange(db, {
+      opId: "other",
+      laneCode: 2,
+      seq: 8,
+      fromHolder: "lane-mia",
+      toHolder: "lane-ord",
+      changedAtMs: AT_MS + 1,
+      changedBy: "operator",
+    });
+    expect(await lastCopiedLaneSeq(db, seeded.laneCode)).toBe(seeded.seq);
+    expect(await lastCopiedLaneSeq(db, 2)).toBe(8);
+  });
+
   // A pass whose answer was lost copies again; the ledger must still hold one
   // row per change, or the account of moves would double-count them.
   test("copying a change twice records it once", async () => {
