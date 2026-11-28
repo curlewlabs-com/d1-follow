@@ -8,7 +8,8 @@
 // object, a result a replica served, and a result without a well-formed colo
 // all teach nothing. A replica cannot say where the primary is.
 import { parseColo, type Colo } from "./colo";
-import type { SqlDatabase } from "./sql-database";
+import { PRIMARY_QUERIES } from "./queries/primary.generated";
+import { prepareBound, type SqlDatabase } from "./sql-database";
 
 // One primary-served result, and when the caller's clock saw it.
 export interface PrimarySighting {
@@ -109,17 +110,17 @@ export class PrimaryObserver {
 
 // The pass's read of where the app database's primary is. It reads no table,
 // and carries no session, so the primary serves it and its meta names it.
-const PRIMARY_READ_SQL = "SELECT 1";
-
-// Where the app database's primary is, from the meta of PRIMARY_READ_SQL. A
-// failed read costs the pass its sighting, never the pass: it still probes,
+// A failed read costs the pass its sighting, never the pass: it still probes,
 // and only the attempts at the primary's gap wait for a later pass.
 export async function readPrimary(
   appDb: SqlDatabase,
   fail: (line: string) => void,
 ): Promise<PrimaryPlacement | null> {
   try {
-    const { meta } = await appDb.prepare(PRIMARY_READ_SQL).all();
+    const { meta } = await prepareBound(
+      appDb,
+      PRIMARY_QUERIES.readPrimary.bound({}),
+    ).all();
     return primaryPlacementOf(meta);
   } catch (error) {
     fail(
