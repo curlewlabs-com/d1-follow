@@ -9,29 +9,33 @@ import {
   CreatorStoreError,
   field,
   integerField,
+  prepareBound,
   returnedRows,
   stringField,
   type SqlDatabase,
 } from "./sql-database";
 import { HINT_WAIT_SQL } from "./hint-wait-store";
-import { HOLDS_PASS_LEASE } from "./pass-lease";
+import { CANDIDATE_QUERIES } from "./queries/candidates.generated";
 
 // Each table holds a row per colo or region hint Cloudflare places objects
 // in, so a full read stays bounded by the placement roster. The statements
 // are checked in query-plans.test.ts.
 export const CANDIDATE_SQL = {
-  readColos: "SELECT colo FROM follow_colo ORDER BY added_at_ms, colo",
-  newestColoAt: "SELECT MAX(added_at_ms) AS added_at_ms FROM follow_colo",
-  addColo: `INSERT INTO follow_colo (colo, added_at_ms) SELECT ?, ? WHERE ${HOLDS_PASS_LEASE} ON CONFLICT (colo) DO NOTHING`,
-  readRegionHints:
-    "SELECT region_hint FROM follow_region_hint ORDER BY added_at_ms, region_hint",
+  readColos: CANDIDATE_QUERIES.readColos.sql,
+  newestColoAt: CANDIDATE_QUERIES.newestColoAt.sql,
+  addColo: CANDIDATE_QUERIES.addColo.sql,
+  readRegionHints: CANDIDATE_QUERIES.readRegionHints.sql,
+  // The freezer emits a constant-row scan for this VALUES insert.
   addRegionHint:
     "INSERT INTO follow_region_hint (region_hint, added_at_ms) VALUES (?, ?) ON CONFLICT (region_hint) DO NOTHING",
 } as const;
 
 // The candidate colos, in the order they joined.
 export async function readCandidateColos(db: SqlDatabase): Promise<Colo[]> {
-  const { results } = await db.prepare(CANDIDATE_SQL.readColos).all();
+  const { results } = await prepareBound(
+    db,
+    CANDIDATE_QUERIES.readColos.bound({}),
+  ).all();
   return results.map((row) => {
     const colo = parseColo(field(row, "colo"));
     if (colo === null) {
@@ -56,7 +60,7 @@ export async function addCandidateColo(
   holder: string,
 ): Promise<boolean> {
   const results = await db.batch([
-    db.prepare(CANDIDATE_SQL.addColo).bind(colo, atMs, holder),
+    prepareBound(db, CANDIDATE_QUERIES.addColo.bound({ colo, atMs, holder })),
     db.prepare(HINT_WAIT_SQL.deleteEveryWait).bind(holder),
     db.prepare(HINT_WAIT_SQL.holdsLease).bind(holder),
   ]);
@@ -68,7 +72,10 @@ export async function addCandidateColo(
 export async function readNewestCandidateAtMs(
   db: SqlDatabase,
 ): Promise<number | null> {
-  const { results } = await db.prepare(CANDIDATE_SQL.newestColoAt).all();
+  const { results } = await prepareBound(
+    db,
+    CANDIDATE_QUERIES.newestColoAt.bound({}),
+  ).all();
   const [row] = results;
   return row === undefined || field(row, "added_at_ms") === null
     ? null
@@ -77,7 +84,10 @@ export async function readNewestCandidateAtMs(
 
 // The region hints added beyond the app's own, in the order they were added.
 export async function readRegionHints(db: SqlDatabase): Promise<string[]> {
-  const { results } = await db.prepare(CANDIDATE_SQL.readRegionHints).all();
+  const { results } = await prepareBound(
+    db,
+    CANDIDATE_QUERIES.readRegionHints.bound({}),
+  ).all();
   return results.map((row) => stringField(row, "region_hint"));
 }
 

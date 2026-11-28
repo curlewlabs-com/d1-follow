@@ -5,6 +5,7 @@ import {
   addCandidateColo,
   addRegionHint,
   readCandidateColos,
+  readNewestCandidateAtMs,
   readRegionHints,
 } from "./candidate-store";
 import {
@@ -36,11 +37,13 @@ async function leased(): Promise<CreatorWorld> {
 // than move or repeat it.
 test("a colo or hint added twice keeps its first place", async () => {
   const db = (await leased()).handle();
+  expect(await readNewestCandidateAtMs(db)).toBeNull();
   await addCandidateColo(db, ORD, T0_MS + 2, HOLDER);
   await addCandidateColo(db, MIA, T0_MS + 1, HOLDER);
   await addCandidateColo(db, DEN, T0_MS + 1, HOLDER);
   await addCandidateColo(db, MIA, T0_MS + 3, HOLDER);
   expect(await readCandidateColos(db)).toEqual([DEN, MIA, ORD]);
+  expect(await readNewestCandidateAtMs(db)).toBe(T0_MS + 2);
 
   await addRegionHint(db, "weur", T0_MS + 1);
   await addRegionHint(db, "wnam", T0_MS + 2);
