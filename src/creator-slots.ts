@@ -28,6 +28,7 @@ export async function observeSlots(pass: {
   readonly db: SqlDatabase;
   readonly classOf: ReadonlyMap<number, CreatorClass>;
   readonly registry: Map<string, Slot>;
+  readonly unconfirmedStamps: Set<string>;
   readonly verifiedMaxAgeMs: number;
   // Whether a colo is one the pass keeps slots in.
   readonly isCandidate: (colo: Colo) => boolean;
@@ -83,10 +84,16 @@ export async function observeSlots(pass: {
       return false;
     }
     const atMs = pass.now();
-    if (!(await moveSlot(db, slot, { colo, atMs, opId: pass.newOpId() }))) {
+    const verifiedAtMs = await moveSlot(db, slot, {
+      colo,
+      atMs,
+      opId: pass.newOpId(),
+    });
+    if (verifiedAtMs === null) {
+      pass.unconfirmedStamps.add(slot.name);
       return false;
     }
-    registry.set(slot.name, { ...slot, colo, verifiedAtMs: atMs });
+    registry.set(slot.name, { ...slot, colo, verifiedAtMs });
     moved.push({ classCode: slot.classCode, name: slot.name, colo });
     changed.add(slot.classCode);
     pass.log(
@@ -109,19 +116,20 @@ export async function observeSlots(pass: {
     }
     const atMs = pass.now();
     if (colo === slot.colo) {
-      const stamped = await stampVerified(db, {
+      const verifiedAtMs = await stampVerified(db, {
         name: slot.name,
         colo,
         opId: pass.newOpId(),
         atMs,
       });
-      if (!stamped) {
+      if (verifiedAtMs === null) {
+        pass.unconfirmedStamps.add(slot.name);
         pass.log(
           `[follow] ${cls.label} slot ${slot.name} is no longer registered in ${colo} - left for the next pass`,
         );
         continue;
       }
-      registry.set(slot.name, { ...slot, verifiedAtMs: atMs });
+      registry.set(slot.name, { ...slot, verifiedAtMs });
       verified.push(slot.name);
       continue;
     }
@@ -158,6 +166,7 @@ export async function observeSlots(pass: {
       detail,
     });
     if (!left) {
+      pass.unconfirmedStamps.add(slot.name);
       pass.log(
         `[follow] ${cls.label} slot ${slot.name} was verified again since this pass read it - left for the next pass`,
       );

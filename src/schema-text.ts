@@ -13,7 +13,8 @@ export const CREATOR_SCHEMA_SQL = `-- The creator's own database (README sec."Wh
 -- creates only what is missing (README sec."Schema changes").
 
 -- The registry: at most one slot per class and colo, and when it last answered
--- from its colo. A slot is verified while that answer is less than two hours old.
+-- from its colo. A reader trusts a slot while that answer is inside the verified
+-- window (src/trust.ts).
 -- A name identifies one object across every class the creator keeps, so each
 -- class names its objects with a prefix no other class uses.
 CREATE TABLE IF NOT EXISTS follow_slot (

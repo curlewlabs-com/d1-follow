@@ -110,6 +110,14 @@ The package has two entries:
 
 `src/index.ts` and `src/testing.ts` list each entry's names.
 
+Use `trustedAt(row, nowMs, verifiedMaxAgeMs)` when routing or handing off to a
+slot or spare. It trusts a nonnegative Unix millisecond stamp inside your
+configured window and at or before the reader's clock. `trustedUntilMs` gives
+the exclusive end of that verification window and throws if the deadline exceeds
+the exact integer range. For standby dispatch, use `readVerifiedStandby`'s
+`expiresAtMs`, which also accounts for the spare's release hold and the
+verification of a hinted base.
+
 ### Observe, in every object
 
 Keep one `SelfColoCache` and one `PrimaryObserver` per isolate, in memory. Never
@@ -146,13 +154,13 @@ const placement = placementOf(
 ### Route a stateless object
 
 Before any of the request's own D1 work, call `routeRequest` with the placement,
-the object's own name, the request's hop count, and a lookup of verified slots
-from the object's cached copy of the registry (`readSlots` against the creator's
-database; `registryReadDue` says when to read it again). A `forward` decision
-means calling that slot with a hop count of one and returning its answer, with
-its name as the hint. `hintAfter` gives the hint for a request served here.
-After a failed forward, `forwardCoolingDown` keeps the object serving locally
-for `ROUTE_FORWARD_COOLDOWN_MS`.
+the object's own name, the request's hop count, and a lookup of trusted slots
+(`trustedAt`) from the object's cached copy of the registry. Use `readSlots`
+against the creator's database and `registryReadDue` to decide when to read it
+again. A `forward` decision means calling that slot with a hop count of one and
+returning its answer, with its name as the hint. `hintAfter` gives the hint for
+a request served here. After a failed forward, `forwardCoolingDown` keeps the
+object serving locally for `ROUTE_FORWARD_COOLDOWN_MS`.
 
 ### Hold a singleton lane
 
@@ -162,7 +170,8 @@ holder) or `seed` (insert the default holder with `INSERT OR IGNORE` and decide
 again). After each unit of work, still inside the object's lock, advance the run
 with `nextLaneRun`; `handoffColo` names the colo to hand off to once the run
 reaches `LANE_HANDOFF_THRESHOLD`, and `readSlotsIn` finds the target slot there.
-The swap of the record itself is not built yet ([Status](#status)).
+Check it with `trustedAt` before handing off. The swap of the record itself is
+not built yet ([Status](#status)).
 
 ### Run the creator
 
@@ -245,8 +254,8 @@ The rest of this README is the design, built parts and unbuilt alike.
   replica's result is no observation of the primary, and an observation older
   than ten minutes counts as none.
 - **Slot**: one object of a class in one colo, listed in the registry with when
-  it last answered from its colo. It is verified while that answer is less than
-  two hours old.
+  it last answered from its colo. The app's `CreatorConfig.verifiedMaxAgeMs`
+  supplies the window that `trustedAt` uses for that stamp.
 - **Candidate colo**: a colo the creator keeps a slot of each class in: one a
   creation of its own has landed in, or one a slot was registered in. The
   creator starts knowing none.
@@ -348,14 +357,14 @@ invocations that overlap never fill the same gap twice:
   the pass only what it would have done for the primary's gap.
 - **Observe.** It asks each registered slot where it is, through the app's
   observe call, which only observes and never changes storage, and records the
-  answer. A slot that answers from its colo stays verified. One that answers
-  from another colo is kept there, in act mode, when that colo is a candidate
-  where its class has no slot: the app's mark-in-place call has it mark itself
-  where it is, and its registry row moves, recorded as out of the old colo and
-  seeded in the new. Otherwise, or when the object does not take the mark, it
-  leaves the registry at once; one that does not answer leaves once its last
-  answer from its colo is older than the verified window, since a single missed
-  answer is not a move.
+  answer. A slot that answers from its colo refreshes its verification stamp.
+  One that answers from another colo is kept there, in act mode, when that colo
+  is a candidate where its class has no slot: the app's mark-in-place call has
+  it mark itself where it is, and its registry row moves, recorded as out of the
+  old colo and seeded in the new. Otherwise, or when the object does not take
+  the mark, it leaves the registry at once; one that does not answer leaves once
+  its last answer from its colo is older than the verified window, since a
+  single missed answer is not a move.
 - **Probe.** In act mode each class makes one creation through a region hint in
   the hint's round, and through every hint on every pass while the class has a
   gap ([Pacing the probes](#pacing-the-probes)), intent before act. It takes the
@@ -385,8 +394,11 @@ invocations that overlap never fill the same gap twice:
   reaches costs a few attempts a day
   ([Pacing the attempts](#pacing-the-attempts)). The probes do not wait on that
   backoff.
-- **Report gaps.** It reports each candidate colo with no verified slot of a
-  class, and the primary's colo while it is no candidate.
+- **Report gaps.** At the end of the pass, it reports each candidate or primary
+  colo with no trusted slot for a class. It also reports classes short of
+  trusted spares beside the primary. A write can succeed while retaining a stamp
+  ahead of the pass's clock, so verification activity can appear in a pass that
+  still reports a gap. An occupied place still counts toward the creation limit.
 - **Release.** A slot is released only when it is out of the registry, is no
   lane's holder, is not the deployment default, and, for a stateless class, has
   been out of the registry for a day. A release that fails is retried on later
@@ -564,14 +576,14 @@ creator's pass, which keeps each class's spares in the primary's colo, verifies
 them by their marker, marks one again where it is when it answers there without
 it, takes them out when the primary moves, promotes one when the primary's colo
 loses its base slot, and takes out any beyond the class's count, keeping
-verified ones first; a spare counts against the count once registered and toward
-the class's readiness only once verified (`src/creator-spares.ts`). An app sets
-each class's count (`CreatorClass.spares`). A caller can discover a verified
-standby as described below. The caller owns execution and its placement audit.
-An app may keep spares of a class beside the base slot in the colo its primary
-is in, and only there: that is where a request is served and where a lane hands
-off, so it is where a colo-mate is worth its observe call. `follow_slot`'s key
-is `(class_code, colo)`, which gives every slot of a class in a colo the same
+verified ones first. A spare occupies its place once registered and contributes
+to coverage when the pass trusts its stamp at the end. An app sets each class's
+count (`CreatorClass.spares`). A caller can discover a verified standby as
+described below. The caller owns execution and its placement audit. An app may
+keep spares of a class beside the base slot in the colo its primary is in, and
+only there: that is where a request is served and where a lane hands off, so it
+is where a colo-mate is worth its observe call. `follow_slot`'s key is
+`(class_code, colo)`, which gives every slot of a class in a colo the same
 identity, so a spare cannot be a row there, and re-keying that table would need
 every reader cut over behind rollback floors. So the registry stays as it is,
 holding the base slots, and the spares go in a table of their own, keyed by

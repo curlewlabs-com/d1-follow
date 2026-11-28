@@ -4,8 +4,8 @@
 // A lane reads the spares as well as the base slots because the object it must
 // leave can be the colo's base slot: an object Cloudflare moved keeps its row
 // until the creator's next pass (README sec."Spare slots in a table of their
-// own"). A handoff goes ahead only while its target is verified
-// (Slot.verifiedAtMs), which the caller judges.
+// own"). A handoff goes ahead only while its target is trusted, which the
+// caller judges with trust.ts's rule.
 import type { Colo } from "./colo";
 import { slotFromRow, type Slot, type SqlDatabase } from "./creator-store";
 

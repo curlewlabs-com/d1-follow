@@ -7,6 +7,7 @@ import {
   LEDGER_KIND,
   ledgerStatement,
   returnedRows,
+  returnedVerification,
   slotFromRow,
   type Slot,
   type SqlDatabase,
@@ -28,7 +29,7 @@ export const SPARE_SQL = {
   recordFirstSpareVerification:
     "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo) SELECT ?, ?, ?, class_code, name, object_id, colo FROM follow_spare WHERE name = ? AND colo = ? AND verified_at_ms IS NULL",
   stampSpareVerified:
-    "UPDATE follow_spare SET verified_at_ms = max(ifnull(verified_at_ms, 0), ?) WHERE name = ? AND colo = ? RETURNING name",
+    "UPDATE follow_spare SET verified_at_ms = max(ifnull(verified_at_ms, 0), ?) WHERE name = ? AND colo = ? RETURNING verified_at_ms",
   // As the registry's unregister: each statement matches the spare only while
   // its verification is the one the pass decided on.
   recordSpareUnregistered:
@@ -42,9 +43,9 @@ export const SPARE_SQL = {
   recordPromoted:
     "INSERT INTO follow_ledger (op_id, at_ms, kind, class_code, name, object_id, colo, detail) SELECT ?, ?, ?, class_code, name, object_id, colo, ? FROM follow_spare WHERE name = ? AND verified_at_ms IS NOT NULL",
   promoteSpare:
-    "INSERT INTO follow_slot (class_code, colo, name, object_id, registered_at_ms, verified_at_ms) SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM follow_spare WHERE name = ? AND verified_at_ms IS NOT NULL",
+    "INSERT INTO follow_slot (class_code, colo, name, object_id, registered_at_ms, verified_at_ms) SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM follow_spare WHERE name = ? AND verified_at_ms IS NOT NULL RETURNING verified_at_ms",
   deletePromotedSpare:
-    "DELETE FROM follow_spare WHERE name = ? AND verified_at_ms IS NOT NULL RETURNING name",
+    "DELETE FROM follow_spare WHERE name = ? AND verified_at_ms IS NOT NULL",
 } as const;
 
 // The spares, in registry order within each class and colo.
@@ -90,8 +91,8 @@ export async function registerSpare(
 
 // A spare's latest verification (creator-spares.ts decides what verifies one),
 // recorded as stampVerified records a base slot's: only the first stamp writes
-// a ledger row, it matches only in the colo the answer came from, and it is
-// true when the spare was still there.
+// a ledger row and it matches only in the colo the answer came from. Returns
+// the stored verification or null when there was no match.
 export async function stampSpareVerified(
   db: SqlDatabase,
   stamp: {
@@ -100,7 +101,7 @@ export async function stampSpareVerified(
     readonly opId: string;
     readonly atMs: number;
   },
-): Promise<boolean> {
+): Promise<number | null> {
   const results = await db.batch([
     db
       .prepare(SPARE_SQL.recordFirstSpareVerification)
@@ -115,7 +116,7 @@ export async function stampSpareVerified(
       .prepare(SPARE_SQL.stampSpareVerified)
       .bind(stamp.atMs, stamp.name, stamp.colo),
   ]);
-  return returnedRows(results[1], "spare stamp's update").length > 0;
+  return returnedVerification(results[1], "spare stamp's update");
 }
 
 // Takes a spare out of the spare table into the release queue, as
@@ -156,15 +157,15 @@ export async function unregisterSpare(
 
 // Makes a verified spare its colo's base slot, in one batch with its ledger
 // record (kind seeded: an object already placed, newly the registry's), so the
-// colo keeps a base slot with no creation. Its identity stays as it is. True when it moved; false when the
-// spare is gone or not verified, which moves nothing. The caller promotes only
-// into a colo whose base slot has left the registry: follow_slot's key refuses
-// a second base slot there, failing the batch whole.
+// colo keeps a base slot with no creation. Its identity stays as it is. Returns
+// the copied verification, or null when the spare is gone or unverified. The
+// caller promotes only into a colo whose base slot has left the registry:
+// follow_slot's key refuses a second base slot there, failing the batch whole.
 export async function promoteSpare(
   db: SqlDatabase,
   name: string,
   record: { readonly opId: string; readonly atMs: number },
-): Promise<boolean> {
+): Promise<number | null> {
   const results = await db.batch([
     db
       .prepare(SPARE_SQL.recordPromoted)
@@ -178,5 +179,5 @@ export async function promoteSpare(
     db.prepare(SPARE_SQL.promoteSpare).bind(name),
     db.prepare(SPARE_SQL.deletePromotedSpare).bind(name),
   ]);
-  return returnedRows(results[2], "promotion's delete").length > 0;
+  return returnedVerification(results[1], "promotion's insert");
 }
