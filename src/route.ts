@@ -14,8 +14,8 @@ export interface RouteSlot {
 }
 
 export type RouteDecision =
-  // Hand the request to `to` with a hop count of one, and answer with its
-  // answer, hinting its name.
+  // In act and outside the cooldown, hand the request to `to` with a hop count
+  // of one and return its answer with a routing hint.
   | { readonly kind: "forward"; readonly to: RouteSlot }
   // Serve the request here. `gap` is the primary's colo when the primary is
   // apart and the trusted-slot lookup returns null there, for the app to report.
@@ -57,7 +57,8 @@ export function routeRequest(input: RouteInput): RouteDecision {
 // The name an answer hints its caller toward, from the observation the
 // request's own D1 results left: the slot beside the primary when the primary
 // is apart from this object, or null. A caller that caches it goes there
-// directly next time, so the app checks forwardCoolingDown before hinting.
+// directly next time, so the app checks the forwarding mode and
+// forwardCoolingDown before sending the routing hint.
 export function hintAfter(input: Omit<RouteInput, "hop">): string | null {
   const decision = routeRequest({ ...input, hop: 0 });
   return decision.kind === "forward" ? decision.to.name : null;

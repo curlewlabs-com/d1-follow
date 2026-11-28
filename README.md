@@ -157,12 +157,13 @@ Before any of the request's own D1 work, call `routeRequest` with the placement,
 the object's own name, the request's hop count, and a lookup of trusted slots
 (`trustedAt`) from the object's cached copy of the registry. Use `readSlots`
 against the creator's database and `registryReadDue` to decide when to read it
-again. A `forward` decision means calling that slot with a hop count of one and
-returning its answer, with its name as the routing hint. For a request served
-here, pass the same lookup to `hintAfter` and evaluate `trustedAt` when
-selecting the routing hint. Check `forwardCoolingDown` before forwarding and
-again before selecting a routing hint. While it is true, serve locally and omit
-the routing hint.
+again. Read the forwarding subject's mode from `readModes` using its lane code.
+Forward and emit routing hints only in `act` and while `forwardCoolingDown` is
+false. Check both conditions before forwarding and again before selecting a
+routing hint. When either condition fails, serve locally and omit the routing
+hint. On a forward, call the slot with a hop count of one and return its answer.
+For a request served here, pass the same lookup to `hintAfter` and evaluate
+`trustedAt` when selecting the routing hint.
 
 ### Hold a singleton lane
 
@@ -172,8 +173,9 @@ holder) or `seed` (insert the default holder with `INSERT OR IGNORE` and decide
 again). After each unit of work, still inside the object's lock, advance the run
 with `nextLaneRun`; `handoffColo` names the colo to hand off to once the run
 reaches `LANE_HANDOFF_THRESHOLD`, and `readSlotsIn` finds the target slot there.
-Check it with `trustedAt` before handing off. The swap of the record itself is
-not built yet ([Status](#status)).
+Swap the record only if the lane's mode from `readModes` is `act` and the target
+passes `trustedAt`. Use `admit` and return its redirects in either mode. The app
+owns the record swap ([Status](#status)).
 
 ### Run the creator
 
@@ -182,9 +184,9 @@ database (`schema/creator.sql`), bindings to your app's Durable Object classes
 and a binding to your app's database. Each cron calls `runCreatorPass` with a
 `CreatorConfig`: your classes (each with its own code, name form, and the
 observe, place, mark-in-place and release calls your objects expose), the region
-hint to start from, and the bounds that size the pass's cost. Everything starts
-in shadow, which logs what it would do; switch a class to act with `setMode`
-once its log looks right.
+hint to start from, and the bounds that size the pass's cost. Start in shadow
+and use the creation forecast to decide when to switch a class to act with
+`setMode`. [Operating it](#operating-it) describes what to check.
 
 The place, mark-in-place and release calls each receive a `deadlineMs`, and each
 must refuse once the object's own clock reads past it, before it touches
@@ -271,9 +273,10 @@ it for that thing alone.
 - **Spare**: a further slot of a class beside its base slot in the primary's
   colo, listed in `follow_spare`. Each class keeps the number its configuration
   says (`CreatorClass.spares`).
-- **Verified**: a slot is verified by an answer from its colo, and a spare by
-  one from its colo holding the marker placed for that colo. Its `verifiedAtMs`
-  is the latest such answer, and never moves back.
+- **Verified**: an answer from the registered colo qualifies a slot for a
+  verification refresh. A spare also needs that colo's placement marker.
+  `verifiedAtMs` is the persisted stamp. A write, including a move, can retain a
+  higher stamp from an earlier write, so it can be ahead of the reader's clock.
 - **Trusted**: whether a reader may use a slot or spare now. `trustedAt` checks
   its stored `verifiedAtMs` against the app's verified window and the reader's
   clock. The registry reads (`readSlots`, `readSlotsIn`) return the rows and
@@ -317,8 +320,8 @@ it for that thing alone.
   on the way back. A later pass resolves it by observing the name
   (`readOpenIntents`); a class with one it cannot resolve makes no creation that
   pass.
-- **Round**: a pass in which a region hint has no wait standing, so every class
-  that acts probes through it.
+- **Round**: a pass in which a region hint has no wait standing. A class in act
+  with no unresolved intent probes through it.
 - **Wait**: a region hint's time until its next round (`follow_hint_wait`),
   under the cap `CreatorConfig.maxBackoffMs`
   ([Pacing the probes](#pacing-the-probes)).
@@ -328,11 +331,10 @@ it for that thing alone.
 - **Shadow** and **act**: the two modes of a class, a lane, and a stateless
   class's forwarding ([Modes](#modes)). Act makes every call that acts on an
   object or on traffic; shadow makes none.
-- **Region hint**: the `locationHint` a creation names: a region such as `enam`,
-  not a colo. Without one, a Durable Object is created near the code that first
-  addresses it; with one, it is created in the region it names, and Cloudflare
-  picks the colo there
-  ([data location](https://developers.cloudflare.com/durable-objects/reference/data-location/)).
+- **Region hint**: the `locationHint` a creation supplies to request a region
+  such as `enam`. Cloudflare may place it outside that region. The creator uses
+  the colo the object reports.
+  [Cloudflare location hints](https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint).
   [where.durableobjects.live](https://where.durableobjects.live/) creates
   objects this way and tracks which colos each region hint lands in. Creating
   through a region hint needs no code already running in the target colo. Every
@@ -362,15 +364,16 @@ next request falls back to the default.
 The object decides before any D1 work, so a forward can never repeat a write it
 already made:
 
-- **Forward**: when its observation is fresh, the primary is in another colo,
-  the lookup finds a trusted slot of its class there, and the hop count is zero,
-  it hands the request to that slot with a hop count of one and returns the
-  slot's answer, with the slot's name as the routing hint.
-- **Serve**: otherwise it serves the request. If the request's own D1 results
-  put the primary in another colo and `forwardCoolingDown` is false, `hintAfter`
-  uses the same lookup as forwarding, with `trustedAt` evaluated when selecting
-  the routing hint. If the lookup finds no trusted slot, the answer carries no
-  routing hint and the object reports the gap.
+- **Forward**: when forwarding is in act and outside its cooldown, the object
+  can forward on a fresh observation with the primary in another colo, a trusted
+  slot of its class there, and a hop count of zero. It hands the request to that
+  slot with a hop count of one and returns the slot's answer, with its name as
+  the routing hint when allowed.
+- **Serve**: otherwise it serves the request. It may emit a routing hint only in
+  act and outside the cooldown. If the request's own D1 results put the primary
+  in another colo, `hintAfter` uses the same lookup as forwarding, with
+  `trustedAt` evaluated when it selects the routing hint. A lookup that finds no
+  trusted slot leaves the hint out and reports the gap.
 - **Never twice**: a request whose hop count is one is served where it lands,
   even by a slot that finds itself away from the primary too, so no request
   bounces between objects.
@@ -401,16 +404,17 @@ first D1 query:
   `INSERT OR IGNORE`, reads it back, and goes on as above.
 
 After each unit of work, still holding the lock, the holder counts consecutive
-observations that put the primary in the same other colo. When the count reaches
-the threshold - five by default, about five minutes for a lane that works once a
-minute - and a trusted slot of its class is in that colo, it swaps the record to
-that slot. Its next caller is redirected. The threshold is also the lane's rate
-limit: a new holder has to see the primary elsewhere that many times before it
-hands off again, so a lane changes hands at most once per threshold. The swap
-happens while the old holder holds its lock with nothing else in flight, and the
-new holder admits work only after reading the swapped record, so the two never
-overlap. A change of holder from outside, such as an operator's, goes through
-the holder's own handoff call for the same reason.
+observations that put the primary in the same other colo. It swaps the record
+only when the lane is in act, the count reaches the threshold, and the lookup
+finds a trusted slot of its class in that colo. The threshold is five by
+default, about five minutes for a lane that works once a minute. Its next caller
+is redirected. Admission and redirects run in either mode. The threshold is also
+the lane's rate limit: a new holder has to see the primary elsewhere that many
+times before it hands off again, so a lane changes hands at most once per
+threshold. The swap happens while the old holder holds its lock with nothing
+else in flight, and the new holder admits work only after reading the swapped
+record, so the two never overlap. A change of holder from outside, such as an
+operator's, goes through the holder's own handoff call for the same reason.
 
 ## The creator: making and keeping slots
 
@@ -444,9 +448,9 @@ invocations that overlap never fill the same gap twice:
   the mark, it leaves the registry at once; one that does not answer leaves once
   its last answer from its colo is older than the verified window, since a
   single missed answer is not a move.
-- **Probe.** In act mode each class makes one creation through a region hint in
-  its round, and through every region hint on every pass while the class has a
-  gap ([Pacing the probes](#pacing-the-probes)), intent before act. It takes the
+- **Probe.** A class in act with no unresolved intent makes a creation through
+  each region hint in its round and through every region hint while it has a gap
+  ([Pacing the probes](#pacing-the-probes)), intent before act. It takes the
   class's next name number, then writes a creation intent under the exact name
   that number makes; a creation whose intent cannot be written does not run, and
   its number stays taken. Then it addresses the name with the region hint and
@@ -553,17 +557,15 @@ Cloudflare in that colo.
 
 Most probes land beside a slot their class already has, and teach the creator
 nothing. So each region hint's probes are paced by what they teach, under the
-cap the attempts take too, `CreatorConfig.maxBackoffMs`, and a class with a gap
-probes through every region hint on every pass.
+same cap as attempts, `CreatorConfig.maxBackoffMs`. The probe rules below apply
+to classes in act with no unresolved intent.
 
-- **Rounds.** A region hint with no wait is in its round: every class that acts
-  probes through it on that pass. A round with at least one usable answer, a
-  probe that answered with the colo it landed in, and every such answer from a
-  colo that was already a candidate, doubles the region hint's wait: two passes
-  first, so a single pass is skipped, then twice the last wait, up to the cap. A
-  round with no usable answer leaves the wait as it was. A probe whose answer
-  was lost, or that answered with no colo, counts for nothing in its round,
-  whatever a later pass finds.
+- **Rounds.** When a region hint has no wait standing, classes in act with no
+  unresolved intent probe through it. An answer counts once the probe reports
+  its colo and the pass records the outcome. A round with at least one such
+  answer, all from existing candidates, sets an initial wait of two passes or
+  doubles the last wait, up to the cap. A round with no such answer leaves the
+  wait unchanged.
 - **A new colo ends every wait.** Any colo that joins the candidates, where a
   creation landed (a probe, an attempt or one a later pass resolves) or a slot
   is registered, deletes every region hint's wait in the batch that adds it, in
@@ -615,13 +617,12 @@ taking a fifth of a region hint's landings is learned within a day about one
 time in three, within three days about three times in four, and within a week
 about 19 times in 20, where a probe on every pass learned it within hours. A
 primary that moves into a colo no creation has reached does not wait on that:
-its colo is a gap from the pass that sees it, and its class probes through every
-region hint until the gap closes.
+its colo is a gap from the pass that sees it. An acting class with no unresolved
+intent probes through every region hint until the gap closes.
 
-That is the trade, and the cap carries it: the longer the cap, the cheaper a
-steady day and the slower a new colo is learned. A class with a gap is not
-paced, so no state of the creator costs more than probing on every pass, and a
-gap no creation can fill holds its class at that rate until it closes.
+A longer cap lowers the cost of a steady day and slows discovery of new colos. A
+persistent gap keeps its class probing at the unpaced rate while it can create.
+That rate is the upper bound for probes.
 
 ### Pacing the attempts
 
@@ -848,30 +849,30 @@ own, and an app can keep slots before it lets anything move.
 creation, a placement, a mark in place, a release, a forward, a routing hint, a
 handoff. Act makes them. Shadow makes none.
 
-The creator applies a class's mode itself. In shadow a pass logs each creation,
-resolution and release it skips as `shadow - would ...`, and its report names
-each class that would have made a creation (`wouldCreate`) and each name it
-would have resolved or released (`wouldRelease`). A mark in place it skips is
-not forecast: the slot or spare that would have taken it is taken out, and that
-is logged. Resolving an open intent observes the object and then keeps or
-empties it, so a class in shadow leaves its open intents for a pass in which it
-acts.
+The creator applies a class's mode itself. A class in shadow gets a creation
+forecast under `shadow - would ...`. It lists the region hints the class would
+probe through, any due attempt at the primary's gap, and whether open intents
+must be resolved first. The landing colo is observed after creation. The pass
+also logs resolutions and releases it skips. Its report lists classes that would
+create (`wouldCreate`) and names it would resolve or release (`wouldRelease`).
+When shadow skips a mark in place, the pass removes the slot or spare row and
+logs the removal. A shadow class leaves its open intents for a pass in act
+because resolving them can keep or empty an object.
 
 The app applies the forwarding and lane modes. `routeRequest`, `hintAfter` and
 `handoffColo` take no mode, so the app reads the modes (`readModes`) and makes
 no forward, routing hint or handoff while the subject is in shadow. Forwarding
 takes a lane code of its own, under the subject kind `lane`.
 
-**What runs in either mode:** everything that keeps the creator's database
-current. A pass stamps each slot and spare that answers; takes out of its table
-a slot or spare that moved or went silent; promotes a spare when the primary's
-colo loses its base slot; adds candidate colos and region hints; and copies lane
-changes into the ledger. None of these changes an object: a slot that moved is
-taken out, since keeping it where it moved to is a mark in place, which only act
-makes. They run in shadow because the app reads that database the whole time a
-class is in shadow: its forwards and handoffs, each under its own mode, and its
-standby lookup take what the registry says, and a registry left wrong would send
-them to a colo the slot has left.
+**What runs in either mode:** the creator keeps its database current. It
+refreshes a slot's verification when it answers from its registered colo. A
+spare's answer also needs the registered colo's marker. A silent object can keep
+its row until the verification window expires. The pass removes rows for objects
+it can no longer keep, promotes a spare when the primary's colo loses its base
+slot, adds candidate colos and region hints, and copies lane changes into the
+ledger. Keeping a slot where it moved requires a mark in place and therefore
+act. The app reads the registry and spares even when the class is in shadow, so
+these records still have to reflect what the creator observes.
 
 Admission and redirects run in either mode, because they keep a lane single even
 when its record was changed by hand. A stateless object sees a mode change
@@ -956,8 +957,11 @@ stays useful with the app swapped for another.
   registered; [where.durableobjects.live](https://where.durableobjects.live/)
   tracks which colos each region hint lands in, which its probes should
   rediscover.
-- Deploy the creator beside the app in each environment, in shadow. Once its log
-  shows the slots it would create, set it to act.
+- Deploy the creator beside the app in each environment, in shadow. For each
+  class, check the forecast's probe region hints, any due primary-gap attempt,
+  and whether open intents must resolve first. Switch the class to act when
+  those planned actions match what you want the creator to do. The forecast
+  describes calls to make, and the creator observes their landing colos in act.
 - A colo the region hint never reaches is a gap to fill by hand, through a
   launch point there.
 - **After a Time Travel restore of the creator's database**, the registry, the

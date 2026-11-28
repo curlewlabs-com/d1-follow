@@ -187,10 +187,9 @@ CREATE TABLE IF NOT EXISTS follow_region_hint (
 ) STRICT;
 
 -- Each region hint's wait before its next round of probes (README sec."Pacing
--- the probes"), keyed by the region hint. A region hint with no row is probed through by
--- every class on every pass. A round whose probes all land in colos already
--- candidates doubles the wait, up to the cap; a creation that lands in a new
--- colo deletes every row in the batch that adds the colo.
+-- the probes"). The creator uses this table to pace classes in act that have
+-- resolved their open intents. A round that records outcomes in existing
+-- candidates can extend the wait; adding a candidate colo deletes every wait.
 CREATE TABLE IF NOT EXISTS follow_hint_wait (
   -- The region hint as the pass hands it to the app's calls, the app's own included,
   -- so it takes whatever form the app's configuration gives it.

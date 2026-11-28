@@ -106,8 +106,8 @@ export function nextLaneRun(
 }
 
 // The colo the lane should hand off to once its run has reached the
-// threshold, or null. Handing off also needs a trusted slot of the lane's
-// class there, which the caller looks up.
+// threshold, or null. The caller checks that the lane is in act and looks up
+// a trusted slot of its class there before swapping the lane record.
 export function handoffColo(run: LaneRun): Colo | null {
   return run.colo !== null && run.count >= LANE_HANDOFF_THRESHOLD
     ? run.colo
