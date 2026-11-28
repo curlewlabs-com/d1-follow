@@ -12,7 +12,7 @@ import {
   type LedgerKind,
   type Slot,
   type SqlDatabase,
-} from "./index";
+} from "@curlewlabs-com/d1-follow";
 import { sqliteHandle } from "./sqlite-test-handle";
 import {
   beginRelease,
@@ -23,7 +23,7 @@ import {
   registerSpare,
   stampSpareVerified,
   unregisterSpare,
-} from "./testing";
+} from "@curlewlabs-com/d1-follow/testing";
 
 const ORD = "ORD" as Colo;
 const MIA = "MIA" as Colo;

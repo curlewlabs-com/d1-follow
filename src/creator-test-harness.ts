@@ -15,8 +15,8 @@ import {
   type ObserveResult,
   type SqlDatabase,
   type SqlStatement,
-} from "./index";
-import { registerSlot } from "./testing";
+} from "@curlewlabs-com/d1-follow";
+import { registerSlot } from "@curlewlabs-com/d1-follow/testing";
 
 export const ORD = "ORD" as Colo;
 export const MIA = "MIA" as Colo;

@@ -60,8 +60,12 @@ export async function readRegistrySnapshot(
       slots.push(slotFromRow(row));
     } else if (source === 2) {
       spares.push(slotFromRow(row));
-    } else {
+    } else if (source === 3) {
       pendingReleases.push(pendingFromRow(row));
+    } else {
+      throw new CreatorStoreError(
+        `unknown registry snapshot source: ${source}`,
+      );
     }
   }
   return { slots, spares, pendingReleases };

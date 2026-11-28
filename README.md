@@ -71,9 +71,9 @@ a package tarball and a README for that version. Pass the tarball's download URL
 to `bun add`. The lockfile records the tarball's integrity, and each release is
 immutable.
 
-This guide describes the source checkout. To use it from an app, run
-`bun pm pack` in the checkout, then run `bun add` in the app with the tarball
-path printed by the pack command.
+This guide describes the source checkout. For local development, run
+`bun pm pack` in the checkout. From your app, run `bun add` with the tarball's
+absolute path, using the checkout directory and the filename printed by Bun.
 
 The package ships TypeScript source. Use a bundler or test runner that compiles
 TypeScript, such as Wrangler or `@cloudflare/vitest-plugin`.
