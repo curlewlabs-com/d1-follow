@@ -1,6 +1,7 @@
 -- The creator's own database (README sec."Where the state lives"): the registry,
--- the ledger, the modes and the creator's working state. Nothing reads these on
--- a hot path. An app binds this database for its background reads.
+-- the spares, the ledger, the modes and the creator's working state. An app
+-- binds this database for background reads. Standby discovery also reads the
+-- registry and spares during a request.
 --
 -- Integer codes, never names, for every enum-like field. Class and lane codes
 -- are the app's to assign and are never reused.
