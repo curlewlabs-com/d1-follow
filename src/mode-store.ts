@@ -1,16 +1,19 @@
 // The current class and lane modes (schema/creator.sql's follow_mode).
 // Mode changes go in the ledger in the same batch so a lane can read its history.
-import { LEDGER_KIND, ledgerStatement } from "./ledger-store";
+import { ledgerStatement } from "./ledger-store";
 import { MODE_CODE, type Mode } from "./mode-code";
+import { MODE_QUERIES } from "./queries/mode.generated";
 import {
   CreatorStoreError,
   integerField,
+  prepareBound,
   type SqlDatabase,
 } from "./sql-database";
 
 export const MODE_SQL = {
-  readModes: "SELECT subject_kind, subject_code, mode FROM follow_mode",
-  readLaneModeChanges: `SELECT at_ms, mode FROM follow_ledger WHERE kind = ${LEDGER_KIND.mode_changed} AND lane_code = ? ORDER BY at_ms DESC LIMIT ?`,
+  readModes: MODE_QUERIES.readModes.sql,
+  readLaneModeChanges: MODE_QUERIES.readLaneModeChanges.sql,
+  // The frozen INSERT SELECT adds a constant-row scan to the plan.
   setMode:
     "INSERT INTO follow_mode (subject_kind, subject_code, mode, changed_at_ms) VALUES (?, ?, ?, ?) ON CONFLICT (subject_kind, subject_code) DO UPDATE SET mode = excluded.mode, changed_at_ms = excluded.changed_at_ms",
 } as const;
@@ -29,7 +32,10 @@ export interface ModeTable {
 }
 
 export async function readModes(db: SqlDatabase): Promise<ModeTable> {
-  const { results } = await db.prepare(MODE_SQL.readModes).all();
+  const { results } = await prepareBound(
+    db,
+    MODE_QUERIES.readModes.bound({}),
+  ).all();
   const modes = new Map<string, Mode>();
   for (const row of results) {
     modes.set(
@@ -66,10 +72,10 @@ export async function readLaneModeChanges(
   laneCode: number,
   limit: number,
 ): Promise<readonly ModeChange[]> {
-  const { results } = await db
-    .prepare(MODE_SQL.readLaneModeChanges)
-    .bind(laneCode, limit)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    MODE_QUERIES.readLaneModeChanges.bound({ laneCode, limit }),
+  ).all();
   return results
     .map((row) => ({
       atMs: integerField(row, "at_ms"),
