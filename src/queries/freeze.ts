@@ -7,6 +7,7 @@ import { CANDIDATE_QUERIES } from "./candidates";
 import { HINT_WAIT_QUERIES } from "./hint-wait";
 import { MODE_QUERIES } from "./mode";
 import { INTENT_QUERIES } from "./intent";
+import { RELEASE_QUERIES } from "./release";
 
 const registries = [
   {
@@ -38,6 +39,11 @@ const registries = [
     module: "intent",
     exportName: "INTENT_QUERIES",
     registry: INTENT_QUERIES,
+  },
+  {
+    module: "release",
+    exportName: "RELEASE_QUERIES",
+    registry: RELEASE_QUERIES,
   },
 ];
 
