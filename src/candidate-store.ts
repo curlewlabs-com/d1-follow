@@ -14,7 +14,10 @@ import {
   stringField,
   type SqlDatabase,
 } from "./sql-database";
-import { HINT_WAIT_SQL } from "./hint-wait-store";
+import {
+  prepareDeleteAllHintWaits,
+  prepareHintWaitLeaseCheck,
+} from "./hint-wait-store";
 import { CANDIDATE_QUERIES } from "./queries/candidates.generated";
 
 // Each table holds a row per colo or region hint Cloudflare places objects
@@ -61,8 +64,8 @@ export async function addCandidateColo(
 ): Promise<boolean> {
   const results = await db.batch([
     prepareBound(db, CANDIDATE_QUERIES.addColo.bound({ colo, atMs, holder })),
-    db.prepare(HINT_WAIT_SQL.deleteEveryWait).bind(holder),
-    db.prepare(HINT_WAIT_SQL.holdsLease).bind(holder),
+    prepareDeleteAllHintWaits(db, holder),
+    prepareHintWaitLeaseCheck(db, holder),
   ]);
   return returnedRows(results[2], "colo add's lease check").length > 0;
 }

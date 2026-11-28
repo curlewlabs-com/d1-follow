@@ -5,6 +5,7 @@ const backoff = "follow_backoff";
 const pass = "follow_pass";
 const colo = "follow_colo";
 const regionHint = "follow_region_hint";
+const hintWait = "follow_hint_wait";
 
 export const creatorTables = {
   [backoff]: defineTable(backoff, {
@@ -24,5 +25,10 @@ export const creatorTables = {
   [regionHint]: defineTable(regionHint, {
     region_hint: SqliteScalars.text,
     added_at_ms: SqliteScalars.integer,
+  }),
+  [hintWait]: defineTable(hintWait, {
+    region_hint: SqliteScalars.text,
+    wait_ms: SqliteScalars.integer,
+    due_at_ms: SqliteScalars.integer,
   }),
 } as const;

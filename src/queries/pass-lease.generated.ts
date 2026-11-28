@@ -4,11 +4,6 @@ import { precomputed } from "@curlewlabs-com/d1-typed-query/contract";
 import type { GeneratedQuery } from "@curlewlabs-com/d1-typed-query/contract";
 
 export const PASS_LEASE_QUERIES = {
-  leaseHolder: precomputed(
-    "SELECT 1 FROM follow_pass WHERE id = 1 AND holder = ?",
-    ["holder"],
-  ) as GeneratedQuery<(typeof Authored)["leaseHolder"]>,
-
   renewPass: precomputed(
     "UPDATE follow_pass SET claimed_until_ms = ? WHERE id = 1 AND holder = ? RETURNING holder",
     ["untilMs","holder"],

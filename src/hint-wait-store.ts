@@ -4,11 +4,13 @@
 // the batch that adds a candidate colo deletes every wait (candidate-store.ts).
 import {
   integerField,
+  prepareBound,
   returnedRows,
   stringField,
   type SqlDatabase,
+  type SqlStatement,
 } from "./sql-database";
-import { HOLDS_PASS_LEASE } from "./pass-lease";
+import { HINT_WAIT_QUERIES } from "./queries/hint-wait.generated";
 
 // The statements, including the one candidate-store.ts batches, are checked
 // in query-plans.test.ts. The table holds at most a row per region
@@ -16,13 +18,11 @@ import { HOLDS_PASS_LEASE } from "./pass-lease";
 // Each write carries the lease guard, so a pass that lost its lease cannot put
 // back a wait the next pass deleted.
 export const HINT_WAIT_SQL = {
-  readWaits:
-    "SELECT region_hint, wait_ms, due_at_ms FROM follow_hint_wait ORDER BY region_hint",
-  writeWait: `INSERT INTO follow_hint_wait (region_hint, wait_ms, due_at_ms) SELECT ?, ?, ? WHERE ${HOLDS_PASS_LEASE} ON CONFLICT (region_hint) DO UPDATE SET wait_ms = excluded.wait_ms, due_at_ms = excluded.due_at_ms RETURNING region_hint`,
-  deleteWait: `DELETE FROM follow_hint_wait WHERE region_hint = ? AND ${HOLDS_PASS_LEASE}`,
-  deleteEveryWait: `DELETE FROM follow_hint_wait WHERE ${HOLDS_PASS_LEASE}`,
-  // Read in a delete's own batch, so it answers for the same moment.
-  holdsLease: `SELECT 1 AS held WHERE ${HOLDS_PASS_LEASE}`,
+  readWaits: HINT_WAIT_QUERIES.readWaits.sql,
+  writeWait: HINT_WAIT_QUERIES.writeWait.sql,
+  deleteWait: HINT_WAIT_QUERIES.deleteWait.sql,
+  deleteEveryWait: HINT_WAIT_QUERIES.deleteEveryWait.sql,
+  holdsLease: HINT_WAIT_QUERIES.holdsLease.sql,
 } as const;
 
 export interface HintWait {
@@ -33,7 +33,10 @@ export interface HintWait {
 }
 
 export async function readHintWaits(db: SqlDatabase): Promise<HintWait[]> {
-  const { results } = await db.prepare(HINT_WAIT_SQL.readWaits).all();
+  const { results } = await prepareBound(
+    db,
+    HINT_WAIT_QUERIES.readWaits.bound({}),
+  ).all();
   return results.map((row) => ({
     regionHint: stringField(row, "region_hint"),
     waitMs: integerField(row, "wait_ms"),
@@ -48,10 +51,15 @@ export async function writeHintWait(
   wait: HintWait,
   holder: string,
 ): Promise<boolean> {
-  const { results } = await db
-    .prepare(HINT_WAIT_SQL.writeWait)
-    .bind(wait.regionHint, wait.waitMs, wait.dueAtMs, holder)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    HINT_WAIT_QUERIES.writeWait.bound({
+      regionHint: wait.regionHint,
+      waitMs: wait.waitMs,
+      dueAtMs: wait.dueAtMs,
+      holder,
+    }),
+  ).all();
   return results.length > 0;
 }
 
@@ -64,8 +72,26 @@ export async function deleteHintWait(
   holder: string,
 ): Promise<boolean> {
   const results = await db.batch([
-    db.prepare(HINT_WAIT_SQL.deleteWait).bind(regionHint, holder),
-    db.prepare(HINT_WAIT_SQL.holdsLease).bind(holder),
+    prepareBound(
+      db,
+      HINT_WAIT_QUERIES.deleteWait.bound({ regionHint, holder }),
+    ),
+    prepareHintWaitLeaseCheck(db, holder),
   ]);
   return returnedRows(results[1], "hint wait delete's lease check").length > 0;
+}
+
+export function prepareDeleteAllHintWaits(
+  db: SqlDatabase,
+  holder: string,
+): SqlStatement {
+  return prepareBound(db, HINT_WAIT_QUERIES.deleteEveryWait.bound({ holder }));
+}
+
+// Check ownership in the delete's own batch so it answers for the same moment.
+export function prepareHintWaitLeaseCheck(
+  db: SqlDatabase,
+  holder: string,
+): SqlStatement {
+  return prepareBound(db, HINT_WAIT_QUERIES.holdsLease.bound({ holder }));
 }

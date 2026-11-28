@@ -6,12 +6,6 @@
 import { PASS_LEASE_QUERIES } from "./queries/pass-lease.generated";
 import { prepareBound, type SqlDatabase } from "./sql-database";
 
-// True while the pass bound to its one parameter, the lease's holder, still
-// holds the lease. A write that a pass which lost its lease must not make
-// carries it in its own statement, so a pass that stalled cannot put back
-// state the pass now holding the lease changed.
-export const HOLDS_PASS_LEASE = `EXISTS (${PASS_LEASE_QUERIES.leaseHolder.sql})`;
-
 // Raised when a pass finds another pass holding its lease, so it stops before
 // its next step.
 export class LeaseLost extends Error {}
