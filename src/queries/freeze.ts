@@ -13,6 +13,7 @@ import { REGISTRY_QUERIES } from "./registry";
 import { SLOT_IDENTITY_QUERIES } from "./slot-identity";
 import { LEDGER_QUERIES } from "./ledger";
 import { LANE_TARGET_QUERIES } from "./lane-target";
+import { STANDBY_QUERIES } from "./standby";
 
 const registries = [
   {
@@ -74,6 +75,11 @@ const registries = [
     module: "lane-target",
     exportName: "LANE_TARGET_QUERIES",
     registry: LANE_TARGET_QUERIES,
+  },
+  {
+    module: "standby",
+    exportName: "STANDBY_QUERIES",
+    registry: STANDBY_QUERIES,
   },
 ];
 

@@ -49,6 +49,9 @@ test("a configured name outlives its registration but cannot grant a hint that a
   add("follow_spare", "spare", now - 100);
   expect(await read()).toEqual({ name: "spare", expiresAtMs: now + 2900 });
   expect(await read({ calledName: "old-hint" })).toBeNull();
+  // A valid base in another class cannot authorize this class's spare.
+  add("follow_slot", "other-class-hint", now, 2, "MIA");
+  expect(await read({ calledName: "other-class-hint" })).toBeNull();
   // A still-registered base can be apart after the primary moves.
   add("follow_slot", "old-hint", now - 1800, 1, "MIA");
   expect(await read({ calledName: "old-hint" })).toEqual({

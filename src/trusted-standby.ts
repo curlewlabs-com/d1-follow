@@ -2,7 +2,13 @@
 // supplies the destination. A routing hint also needs a registered
 // base, so a stale routing hint cannot authorize a retry after its slot is gone.
 import type { Colo } from "./colo";
-import { integerField, stringField, type SqlDatabase } from "./sql-database";
+import { STANDBY_QUERIES } from "./queries/standby.generated";
+import {
+  integerField,
+  prepareBound,
+  stringField,
+  type SqlDatabase,
+} from "./sql-database";
 import { isTimeMs, trustedStamps, verificationWindowEndMs } from "./trust";
 
 export interface StandbyLookup {
@@ -22,23 +28,12 @@ export interface TrustedStandby {
   readonly expiresAtMs: number;
 }
 
-const candidate = `s.class_code = ? AND s.colo = ? AND s.name <> ?
-  AND s.verified_at_ms > ? AND s.verified_at_ms <= ?
-  ORDER BY s.registered_at_ms, s.name LIMIT 1`;
-
-// Registration can change while a request is overdue. A routing hint and its spare
-// must qualify in the same snapshot. A configured base can stay unreachable
-// beyond unregistration, so its lookup needs only the spare index.
-const fromConfig = `SELECT s.name, s.verified_at_ms AS spare_verified, s.verified_at_ms AS verified
-  FROM follow_spare s WHERE ${candidate}`;
-const fromHint = `SELECT s.name, s.verified_at_ms AS spare_verified, min(b.verified_at_ms, s.verified_at_ms) AS verified
-  FROM follow_slot b JOIN follow_spare s ON b.class_code = s.class_code
-  WHERE b.name = ? AND b.verified_at_ms > ? AND b.verified_at_ms <= ?
-  AND ${candidate}`;
-
 // Standby discovery runs on the request path. The plan sweep checks both
 // lookups to catch a change that adds a table walk on that path.
-export const STANDBY_SQL = { fromConfig, fromHint } as const;
+export const STANDBY_SQL = {
+  fromConfig: STANDBY_QUERIES.fromConfig.sql,
+  fromHint: STANDBY_QUERIES.fromHint.sql,
+} as const;
 
 export async function readTrustedStandby(
   db: SqlDatabase,
@@ -50,29 +45,30 @@ export async function readTrustedStandby(
   }
   if (!calledName || !verifiedMaxAgeMs || !releaseAfterMs) return null;
 
-  const base = trustedStamps(nowMs, verifiedMaxAgeMs);
+  const { afterMs: baseAfterMs } = trustedStamps(nowMs, verifiedMaxAgeMs);
   // An unregister can commit after this read with an earlier decision time.
   // Its release hold covers the spare's verification, never a later lookup.
   const spare = trustedStamps(
     nowMs,
     Math.min(verifiedMaxAgeMs, releaseAfterMs),
   );
-  const slots = [
-    input.classCode,
-    input.primaryColo,
+  const slots = {
+    classCode: input.classCode,
+    primaryColo: input.primaryColo,
     calledName,
-    spare.afterMs,
-    spare.atMostMs,
-  ];
-  const statement =
+    spareAfterMs: spare.afterMs,
+    atMostMs: spare.atMostMs,
+  };
+  const query =
     calledName === input.configuredServingName
-      ? db.prepare(fromConfig).bind(...slots)
-      : db
-          .prepare(fromHint)
-          .bind(calledName, base.afterMs, base.atMostMs, ...slots);
+      ? STANDBY_QUERIES.fromConfig.bound(slots)
+      : STANDBY_QUERIES.fromHint.bound({
+          baseAfterMs,
+          ...slots,
+        });
   const {
     results: [row],
-  } = await statement.all();
+  } = await prepareBound(db, query).all();
   if (row === undefined) return null;
 
   const expiresAtMs = Math.min(
