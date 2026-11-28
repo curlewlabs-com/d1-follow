@@ -1,6 +1,5 @@
 // A registered slot's identity, across the base slots and the spares
-// (schema/creator.sql's follow_slot_name), and the per-class number that
-// gives each new name (follow_name_counter). The name and object id are each
+// (schema/creator.sql's follow_slot_name): its name and its object id, each
 // held by one registered slot at a time. A registration's batch writes the
 // identity first, so a name or id already held fails the batch whole; an
 // unregistration's batch removes it under the same condition its slot row is
@@ -18,8 +17,6 @@ const registeredByName =
 // Every statement this module runs, so the store's tests check each one's
 // query plan beside the rest.
 export const SLOT_IDENTITY_SQL = {
-  takeNameNumber:
-    "INSERT INTO follow_name_counter (class_code, last_number) VALUES (?, 1) ON CONFLICT (class_code) DO UPDATE SET last_number = last_number + 1 RETURNING last_number",
   // Each arm searches its table's name index: SQLite pushes the outer
   // predicate into a UNION ALL subquery.
   readRegisteredClass: registeredByName,

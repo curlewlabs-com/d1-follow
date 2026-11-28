@@ -2,13 +2,8 @@
 // The next pass can find a lost creation result without scanning the ledger.
 import type { Colo } from "./colo";
 import { ledgerStatement } from "./ledger-store";
-import { SLOT_IDENTITY_SQL } from "./slot-identity";
-import {
-  CreatorStoreError,
-  integerField,
-  stringField,
-  type SqlDatabase,
-} from "./sql-database";
+import { takeNameNumber } from "./name-counter";
+import { integerField, stringField, type SqlDatabase } from "./sql-database";
 
 export const INTENT_SQL = {
   openIntent:
@@ -39,17 +34,7 @@ export async function beginCreation(
     readonly objectIdOf: (name: string) => string;
   },
 ): Promise<{ readonly number: number; readonly name: string }> {
-  const { results } = await db
-    .prepare(SLOT_IDENTITY_SQL.takeNameNumber)
-    .bind(creation.classCode)
-    .all();
-  const [row] = results;
-  if (row === undefined) {
-    throw new CreatorStoreError(
-      `no name number returned for class ${creation.classCode}`,
-    );
-  }
-  const number = integerField(row, "last_number");
+  const number = await takeNameNumber(db, creation.classCode);
   const name = creation.nameOf(number);
   // The open-intent row goes with the intent, so a creation whose answer is
   // lost is found by a later pass without reading the ledger.

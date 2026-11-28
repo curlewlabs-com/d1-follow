@@ -13,6 +13,7 @@ import { INTENT_SQL } from "./intent-store";
 import { LANE_TARGET_SQL } from "./lane-target-store";
 import { LEDGER_SQL } from "./ledger-store";
 import { MODE_SQL } from "./mode-store";
+import { NAME_COUNTER_SQL } from "./name-counter";
 import { REGISTRY_SQL } from "./registry-store";
 import { RELEASE_SQL } from "./release-store";
 import { SLOT_IDENTITY_SQL } from "./slot-identity";
@@ -32,20 +33,21 @@ describe("query plans", () => {
   // it searches: SQLite reports a lookup no index serves as a bare
   // "SEARCH follow_ledger", not as SCAN, so looking for SCAN alone misses it.
   test.each(
-    Object.entries({
-      ...REGISTRY_SQL,
-      ...LEDGER_SQL,
-      ...MODE_SQL,
-      ...INTENT_SQL,
-      ...RELEASE_SQL,
-      ...BACKOFF_SQL,
-      ...AUDIT_SQL,
-      ...CANDIDATE_SQL,
-      ...HINT_WAIT_SQL,
-      ...LANE_TARGET_SQL,
-      ...SPARE_SQL,
-      ...SLOT_IDENTITY_SQL,
-    }),
+    [
+      REGISTRY_SQL,
+      LEDGER_SQL,
+      MODE_SQL,
+      INTENT_SQL,
+      RELEASE_SQL,
+      BACKOFF_SQL,
+      AUDIT_SQL,
+      CANDIDATE_SQL,
+      HINT_WAIT_SQL,
+      LANE_TARGET_SQL,
+      SPARE_SQL,
+      SLOT_IDENTITY_SQL,
+      NAME_COUNTER_SQL,
+    ].flatMap((group) => Object.entries(group)),
   )("%s searches follow_ledger only through an index", (_, sql) => {
     const plan = sqlite.query(`EXPLAIN QUERY PLAN ${sql}`).all() as {
       detail: string;
