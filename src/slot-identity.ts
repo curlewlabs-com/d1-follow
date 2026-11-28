@@ -4,15 +4,16 @@
 // identity first, so a name or id already held fails the batch whole; an
 // unregistration's batch removes it under the same condition its slot row is
 // removed by.
+import { SLOT_IDENTITY_QUERIES } from "./queries/slot-identity.generated";
 import {
   CreatorStoreError,
   integerField,
+  prepareBound,
   type SqlDatabase,
   type SqlStatement,
 } from "./sql-database";
 
-const registeredByName =
-  "SELECT class_code FROM (SELECT name, class_code FROM follow_slot UNION ALL SELECT name, class_code FROM follow_spare) WHERE name = ?1";
+const registeredByName = SLOT_IDENTITY_QUERIES.readRegisteredClass.sql;
 
 // Every statement this module runs, so the query-plan test
 // (query-plans.test.ts) checks each one's plan beside the rest.
@@ -22,13 +23,14 @@ export const SLOT_IDENTITY_SQL = {
   readRegisteredClass: registeredByName,
   // Unregistration moves the name to the release queue in a transaction.
   // Read either side in the same snapshot so an outstanding hold stays visible.
+  // SQLite assigns the anonymous placeholder in registeredByName position one.
+  // The pending arm reuses it, which the freezer's positional binds cannot do.
   readPlacementClaim: `SELECT class_code, NULL AS unregistered_at_ms FROM (${registeredByName})
     UNION ALL SELECT class_code, unregistered_at_ms FROM follow_release_pending WHERE name = ?1`,
+  // The frozen INSERT SELECT adds a constant-row scan to the plan.
   holdIdentity: "INSERT INTO follow_slot_name (name, object_id) VALUES (?, ?)",
-  releaseBaseIdentity:
-    "DELETE FROM follow_slot_name WHERE name = ? AND EXISTS (SELECT 1 FROM follow_slot WHERE follow_slot.name = follow_slot_name.name AND verified_at_ms IS ?)",
-  releaseSpareIdentity:
-    "DELETE FROM follow_slot_name WHERE name = ? AND EXISTS (SELECT 1 FROM follow_spare WHERE follow_spare.name = follow_slot_name.name AND verified_at_ms IS ?)",
+  releaseBaseIdentity: SLOT_IDENTITY_QUERIES.releaseBaseIdentity.sql,
+  releaseSpareIdentity: SLOT_IDENTITY_QUERIES.releaseSpareIdentity.sql,
 } as const;
 
 export function holdIdentity(
@@ -47,13 +49,14 @@ export function releaseIdentity(
   table: "base" | "spare",
   slot: { readonly name: string; readonly verifiedAtMs: number | null },
 ): SqlStatement {
-  return db
-    .prepare(
-      table === "base"
-        ? SLOT_IDENTITY_SQL.releaseBaseIdentity
-        : SLOT_IDENTITY_SQL.releaseSpareIdentity,
-    )
-    .bind(slot.name, slot.verifiedAtMs);
+  const query =
+    table === "base"
+      ? SLOT_IDENTITY_QUERIES.releaseBaseIdentity
+      : SLOT_IDENTITY_QUERIES.releaseSpareIdentity;
+  return prepareBound(
+    db,
+    query.bound({ name: slot.name, verifiedAtMs: slot.verifiedAtMs }),
+  );
 }
 
 // Reports current registration only. A removed registration can still have a
@@ -62,10 +65,10 @@ export async function registeredClassOf(
   db: SqlDatabase,
   name: string,
 ): Promise<number | null> {
-  const { results } = await db
-    .prepare(SLOT_IDENTITY_SQL.readRegisteredClass)
-    .bind(name)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    SLOT_IDENTITY_QUERIES.readRegisteredClass.bound({ name }),
+  ).all();
   const [row] = results;
   return row === undefined ? null : integerField(row, "class_code");
 }

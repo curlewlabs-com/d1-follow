@@ -10,6 +10,7 @@ import { INTENT_QUERIES } from "./intent";
 import { RELEASE_QUERIES } from "./release";
 import { SPARE_QUERIES } from "./spare";
 import { REGISTRY_QUERIES } from "./registry";
+import { SLOT_IDENTITY_QUERIES } from "./slot-identity";
 
 const registries = [
   {
@@ -56,6 +57,11 @@ const registries = [
     module: "registry",
     exportName: "REGISTRY_QUERIES",
     registry: REGISTRY_QUERIES,
+  },
+  {
+    module: "slot-identity",
+    exportName: "SLOT_IDENTITY_QUERIES",
+    registry: SLOT_IDENTITY_QUERIES,
   },
 ];
 
