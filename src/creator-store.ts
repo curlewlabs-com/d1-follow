@@ -220,16 +220,20 @@ export async function readLedgerKinds(
   const latest = new Map<string, LedgerKind>();
   for (const row of results) {
     if ((row as Record<string, unknown>)["kind"] === null) continue;
-    const code = integerField(row, "kind");
-    const kind = (Object.keys(LEDGER_KIND) as LedgerKind[]).find(
-      (k) => LEDGER_KIND[k] === code,
-    );
-    if (kind === undefined) {
-      throw new CreatorStoreError(`kind is not a ledger kind: ${code}`);
-    }
-    latest.set(stringField(row, "object_id"), kind);
+    latest.set(stringField(row, "object_id"), ledgerKindField(row));
   }
   return latest;
+}
+
+export function ledgerKindField(row: unknown): LedgerKind {
+  const code = integerField(row, "kind");
+  const kind = (Object.keys(LEDGER_KIND) as LedgerKind[]).find(
+    (k) => LEDGER_KIND[k] === code,
+  );
+  if (kind === undefined) {
+    throw new CreatorStoreError(`kind is not a ledger kind: ${code}`);
+  }
+  return kind;
 }
 
 // A statement that appends one ledger row, for a caller to batch with the act
@@ -675,16 +679,20 @@ export interface PendingRelease {
   readonly unregisteredAtMs: number;
 }
 
-export async function readReleasePending(
-  db: SqlDatabase,
-): Promise<PendingRelease[]> {
-  const { results } = await db.prepare(CREATOR_SQL.readReleasePending).all();
-  return results.map((row) => ({
+export function pendingFromRow(row: unknown): PendingRelease {
+  return {
     name: stringField(row, "name"),
     classCode: integerField(row, "class_code"),
     objectId: stringField(row, "object_id"),
     unregisteredAtMs: integerField(row, "unregistered_at_ms"),
-  }));
+  };
+}
+
+export async function readReleasePending(
+  db: SqlDatabase,
+): Promise<PendingRelease[]> {
+  const { results } = await db.prepare(CREATOR_SQL.readReleasePending).all();
+  return results.map(pendingFromRow);
 }
 
 // Up to `limit` of a class's releases that are due: out of the registry since
@@ -708,12 +716,7 @@ export async function readReleaseDue(
       due.limit,
     )
     .all();
-  return results.map((row) => ({
-    name: stringField(row, "name"),
-    classCode: integerField(row, "class_code"),
-    objectId: stringField(row, "object_id"),
-    unregisteredAtMs: integerField(row, "unregistered_at_ms"),
-  }));
+  return results.map(pendingFromRow);
 }
 
 // A release's intent, written before the object is asked to empty itself, with
