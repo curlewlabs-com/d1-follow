@@ -17,8 +17,8 @@ import { HINT_WAIT_SQL } from "./hint-wait-store";
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 
 // Each table holds a row per colo or region hint Cloudflare places objects
-// in, so a full read is a handful of rows. The statements are checked in
-// creator-query-plans.test.ts.
+// in, so a full read stays bounded by the placement roster. The statements
+// are checked in query-plans.test.ts.
 export const CANDIDATE_SQL = {
   readColos: "SELECT colo FROM follow_colo ORDER BY added_at_ms, colo",
   newestColoAt: "SELECT MAX(added_at_ms) AS added_at_ms FROM follow_colo",

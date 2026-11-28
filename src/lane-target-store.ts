@@ -10,8 +10,8 @@ import type { Colo } from "./colo";
 import { slotFromRow, type Slot } from "./registry-store";
 import type { SqlDatabase } from "./sql-database";
 
-// Every statement this module runs, so the store's tests check each one's
-// query plan the same way as the store's own.
+// Every statement this module runs, so the query-plan test
+// (query-plans.test.ts) checks each one's plan beside the store's own.
 export const LANE_TARGET_SQL = {
   readSlotsIn:
     "SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms FROM (SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms, 0 AS spare FROM follow_slot UNION ALL SELECT class_code, colo, name, object_id, registered_at_ms, verified_at_ms, 1 FROM follow_spare) WHERE class_code = ? AND colo = ? ORDER BY spare, registered_at_ms, name",

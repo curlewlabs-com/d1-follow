@@ -36,6 +36,10 @@ const fromHint = `SELECT s.name, s.verified_at_ms AS spare_verified, min(b.verif
   WHERE b.name = ? AND b.verified_at_ms > ? AND b.verified_at_ms <= ?
   AND ${candidate}`;
 
+// Standby discovery runs on the request path. The plan sweep checks both
+// lookups to catch a change that adds a table walk on that path.
+export const STANDBY_SQL = { fromConfig, fromHint } as const;
+
 export async function readTrustedStandby(
   db: SqlDatabase,
   input: StandbyLookup,

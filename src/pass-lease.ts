@@ -16,7 +16,9 @@ export const HOLDS_PASS_LEASE =
 // its next step.
 export class LeaseLost extends Error {}
 
-const PASS_LEASE_SQL = {
+// Every statement this module runs, so the query-plan test
+// (query-plans.test.ts) checks each one's plan beside the stores'.
+export const PASS_LEASE_SQL = {
   // Takes the lease only when no claim stands; RETURNING is empty otherwise.
   claimPass:
     "INSERT INTO follow_pass (id, holder, claimed_until_ms) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET holder = excluded.holder, claimed_until_ms = excluded.claimed_until_ms WHERE follow_pass.claimed_until_ms <= ? RETURNING holder",

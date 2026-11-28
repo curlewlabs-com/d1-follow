@@ -11,7 +11,7 @@ import {
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 
 // The statements, including the one candidate-store.ts batches, are checked
-// in creator-query-plans.test.ts. The table holds at most a row per region
+// in query-plans.test.ts. The table holds at most a row per region
 // hint, so a full read is a handful of rows.
 // Each write carries the lease guard, so a pass that lost its lease cannot put
 // back a wait the next pass deleted.
