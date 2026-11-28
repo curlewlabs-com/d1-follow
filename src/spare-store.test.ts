@@ -416,18 +416,29 @@ describe("the spares", () => {
       opId: "a",
       kind: "created",
     });
-    await stampSpareVerified(db, {
-      name: "spare-01",
-      colo: ORD,
-      opId: "v1",
-      atMs: AT_MS + 10,
-    });
+    expect(
+      await stampSpareVerified(db, {
+        name: "spare-01",
+        colo: ORD,
+        opId: "v1",
+        atMs: AT_MS + 10,
+      }),
+    ).toBe(AT_MS + 10);
     await stampSpareVerified(db, {
       name: "spare-01",
       colo: ORD,
       opId: "v2",
       atMs: AT_MS + 20,
     });
+    // A delayed answer must return the stored stamp so a pass sees it is fresh.
+    expect(
+      await stampSpareVerified(db, {
+        name: "spare-01",
+        colo: ORD,
+        opId: "stale",
+        atMs: AT_MS + 15,
+      }),
+    ).toBe(AT_MS + 20);
     expect((await readSpares(db))[0]?.verifiedAtMs).toBe(AT_MS + 20);
     expect(ledger().map((row) => [row["op_id"], row["kind"]])).toEqual([
       ["a", 2],

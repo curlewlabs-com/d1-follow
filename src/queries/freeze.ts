@@ -8,6 +8,7 @@ import { HINT_WAIT_QUERIES } from "./hint-wait";
 import { MODE_QUERIES } from "./mode";
 import { INTENT_QUERIES } from "./intent";
 import { RELEASE_QUERIES } from "./release";
+import { SPARE_QUERIES } from "./spare";
 
 const registries = [
   {
@@ -44,6 +45,11 @@ const registries = [
     module: "release",
     exportName: "RELEASE_QUERIES",
     registry: RELEASE_QUERIES,
+  },
+  {
+    module: "spare",
+    exportName: "SPARE_QUERIES",
+    registry: SPARE_QUERIES,
   },
 ];
 
