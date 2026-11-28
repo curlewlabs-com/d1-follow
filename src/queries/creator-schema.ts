@@ -16,6 +16,7 @@ const openIntent = "follow_open_intent";
 const releasePending = "follow_release_pending";
 const slot = "follow_slot";
 const spare = "follow_spare";
+const slotName = "follow_slot_name";
 
 const slotColumns = {
   class_code: SqliteScalars.integer,
@@ -87,4 +88,8 @@ export const creatorTables = {
   }),
   [slot]: defineTable(slot, slotColumns),
   [spare]: defineTable(spare, slotColumns),
+  [slotName]: defineTable(slotName, {
+    name: SqliteScalars.text,
+    object_id: SqliteScalars.text,
+  }),
 } as const;

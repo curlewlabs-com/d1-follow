@@ -9,3 +9,4 @@ src/queries/intent.generated.ts
 src/queries/release.generated.ts
 src/queries/spare.generated.ts
 src/queries/registry.generated.ts
+src/queries/slot-identity.generated.ts

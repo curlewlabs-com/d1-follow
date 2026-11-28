@@ -9,7 +9,7 @@ import {
 } from "./sqlite-test-handle";
 import type { SqlDatabase } from "./sql-database";
 import { registerSlot, unregisterSlot } from "./registry-store";
-import { registeredClassOf } from "./slot-identity";
+import { readPlacementClaim, registeredClassOf } from "./slot-identity";
 
 const MIA = "MIA" as Colo;
 
@@ -28,8 +28,18 @@ describe("registration identity", () => {
     await registerSlot(db, lane, { opId: "a", kind: "created" });
     expect(await registeredClassOf(db, "lane-slot-03")).toBe(LANE_CLASS);
     expect(await registeredClassOf(db, "lane-slot-04")).toBeNull();
+    expect(await readPlacementClaim(db, lane.name)).toEqual({
+      kind: "registered",
+      classCode: LANE_CLASS,
+    });
 
     await unregisterSlot(db, lane, { opId: "b", atMs: AT_MS, detail: "gone" });
     expect(await registeredClassOf(db, "lane-slot-03")).toBeNull();
+    expect(await readPlacementClaim(db, lane.name)).toEqual({
+      kind: "pending_release",
+      classCode: LANE_CLASS,
+      unregisteredAtMs: AT_MS,
+    });
+    expect(await readPlacementClaim(db, "lane-slot-04")).toBeNull();
   });
 });
