@@ -24,8 +24,8 @@ follows the primary when it moves:
 - **A census** that reconciles every stored object with the creator's records.
 
 Decisions are pure functions of observations, records and an injected clock.
-Your app supplies its own RPCs, its D1 handles and its `fetch`; the package has
-no runtime dependency.
+Your app supplies its own RPCs, its D1 handles and its `fetch`. Frozen queries
+bind through the D1-free contract entry of d1-typed-query.
 
 **The primary's colo comes from a field Cloudflare does not document.** A D1
 result's `meta` carries `served_by_primary`, which is documented, and
