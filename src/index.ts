@@ -1,9 +1,10 @@
-// The package's public surface: what an adopting app imports from
-// @curlewlabs-com/d1-follow.
+// The package's main entry, @curlewlabs-com/d1-follow: what an app's runtime,
+// its creator Worker and its operator tooling call. What a test needs to seed
+// the creator's database is the testing entry (testing.ts); nothing else is
+// exported.
 export { parseColo, type Colo } from "./colo";
 export {
   currentObservation,
-  OBSERVATION_MAX_AGE_MS,
   placementOf,
   type Observation,
   type Placement,
@@ -17,81 +18,52 @@ export {
   type PrimarySighting,
 } from "./primary-colo";
 export {
-  parseTraceColo,
   readTraceColo,
   SelfColoCache,
-  TRACE_TIMEOUT_MS,
-  TRACE_URL,
   type TraceFetch,
   type TraceReading,
   type TraceResponse,
 } from "./self-colo";
+export { readSlotNamed, readSlotsIn } from "./lane-target-store";
 export {
-  LANE_TARGET_SQL,
-  readSlotNamed,
-  readSlotsIn,
-} from "./lane-target-store";
-export {
-  beginCreation,
-  beginRelease,
-  clearBackoff,
-  CREATOR_SQL,
-  CreatorStoreError,
-  lastCopiedLaneSeq,
   LEDGER_KIND,
   ledgerStatement,
-  readBackoff,
   readLaneModeChanges,
   readLedgerKinds,
   readModes,
-  readOpenIntents,
   readReleasePending,
   readSlots,
-  recordLaneChange,
-  recordReleased,
-  recordSpentName,
-  registerSlot,
-  setBackoff,
   setMode,
-  stampVerified,
-  unregisterSlot,
-  type Backoff,
-  type LaneChangedBy,
   type LedgerEntry,
   type LedgerKind,
   type Mode,
   type ModeChange,
   type ModeTable,
-  type OpenIntent,
   type PendingRelease,
   type Slot,
   type SqlDatabase,
   type SqlStatement,
   type SubjectKind,
 } from "./creator-store";
+export { readSpares } from "./spare-store";
+export { trustedAt, trustedUntilMs } from "./trust";
 export {
-  CREATOR_APP_SQL,
-  readLaneChangesAfter,
-  readLaneHolders,
-  type LaneChangeRow,
-} from "./app-lane-reads";
+  readLedgerHistory,
+  readRegistrySnapshot,
+  type LedgerHistoryEntry,
+  type RegistrySnapshot,
+} from "./audit-reads";
 export {
   readTrustedStandby,
   type StandbyLookup,
   type TrustedStandby,
 } from "./trusted-standby";
-export {
-  registeredClassOf,
-  readPlacementClaim,
-  type PlacementClaim,
-} from "./slot-identity";
+export { readPlacementClaim, type PlacementClaim } from "./slot-identity";
 export {
   forwardCoolingDown,
   hintAfter,
   registryReadDue,
   ROUTE_FORWARD_COOLDOWN_MS,
-  ROUTE_REGISTRY_GAP_RETRY_MS,
-  ROUTE_REGISTRY_MAX_AGE_MS,
   routeRequest,
   type RouteDecision,
   type RouteInput,
@@ -100,10 +72,10 @@ export {
 export {
   runCreatorPass,
   type CreatorClass,
-  type ObserveResult,
   type CreatorConfig,
   type CreatorPassDeps,
   type CreatorPassReport,
+  type ObserveResult,
   type ReportedObject,
 } from "./creator";
 export {
@@ -111,8 +83,6 @@ export {
   handoffColo,
   LANE_CHANGED_BY,
   LANE_HANDOFF_THRESHOLD,
-  LANE_HANDOFF_SETTLE_MS,
-  LANE_RUN_MAX_IDLE_MS,
   nextLaneRun,
   NO_RUN,
   type Admission,
@@ -122,16 +92,6 @@ export {
 export {
   takeCensus,
   type CensusInput,
-  type CensusObject,
-  type CensusReason,
   type CensusReport,
   type ListedObject,
 } from "./census";
-export {
-  promoteSpare,
-  readSpares,
-  registerSpare,
-  SPARE_SQL,
-  stampSpareVerified,
-  unregisterSpare,
-} from "./spare-store";

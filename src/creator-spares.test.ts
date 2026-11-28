@@ -5,8 +5,9 @@
 // the emptied object still answers from its colo.
 import { LANE_HANDOFF_SETTLE_MS } from "./lane";
 import { beforeEach, describe, expect, test } from "bun:test";
+import { readSlots, readSpares, trustedAt } from "@curlewlabs-com/d1-follow";
 import type { Colo } from "./colo";
-import { readReleasePending } from "./creator-store";
+import { readReleasePending, stampVerified } from "./creator-store";
 import {
   CreatorWorld,
   SCHEDULER,
@@ -18,7 +19,7 @@ import {
   scriptedClass,
   type ScriptedClass,
 } from "./creator-test-harness";
-import { readSpares, registerSpare, stampSpareVerified } from "./spare-store";
+import { registerSpare, stampSpareVerified } from "./spare-store";
 
 const MINUTE_MS = 60_000;
 
@@ -297,6 +298,44 @@ describe("keeping spares beside the primary", () => {
     expect(await readSpares(world.handle())).toEqual([]);
   });
 
+  test("reports the stamp copied by a promotion after a later verification", async () => {
+    const first = "scheduler-spare-first";
+    const second = "scheduler-spare-second";
+    await spare(first, ORD, null);
+    await spare(second, ORD, null);
+    const replacing = { ...scriptedClass([IAD]), spares: 1 };
+    replacing.where.set("scheduler-base", IAD);
+    for (const name of [first, second]) {
+      replacing.where.set(name, ORD);
+      replacing.marked.set(name, ORD);
+    }
+    const db = world.handle();
+    const futureStamp = world.clock + 1;
+    const observe = replacing.observe;
+    replacing.observe = async (name, hint) => {
+      // The other verification lands after this pass records the first
+      // spare's answer, but before the promotion reads its row.
+      if (name === second) {
+        await stampSpareVerified(db, {
+          name: first,
+          colo: ORD,
+          opId: "later-verification",
+          atMs: futureStamp,
+        });
+      }
+      return await observe(name, hint);
+    };
+
+    const report = await world.pass(replacing);
+    expect(report.sparesPromoted).toEqual([
+      { classCode: SCHEDULER, name: first, colo: ORD },
+    ]);
+    expect(
+      (await readSlots(db)).find((slot) => slot.name === first),
+    ).toMatchObject({ verifiedAtMs: futureStamp });
+    expect(report.gaps).toContainEqual({ classCode: SCHEDULER, colo: ORD });
+  });
+
   // Spares are kept only beside the primary, so a move takes the old colo's
   // out for release while its base slot stays.
   test("takes a spare out when the primary has moved from its colo", async () => {
@@ -394,17 +433,118 @@ describe("keeping spares beside the primary", () => {
     expect(report.spareGaps).toEqual([]);
   });
 
-  // A spare that has never answered occupies its place, so the pass creates
-  // none past it, but it is no standby yet: the class reports its spare gap.
-  test("reports an unverified spare as a gap without creating past it", async () => {
-    await spare("scheduler-spare", ORD, null);
-    const waiting = { ...scriptedClass([ORD]), spares: 1 };
-    waiting.where.set("scheduler-base", ORD);
-    waiting.silent.add("scheduler-spare");
-    const report = await world.pass(waiting);
+  // A registered spare occupies its place even if its stamp cannot support
+  // standby. Reporting readiness must take the reader's clock into account.
+  test.each([null, T0_MS + 1])(
+    "reports a spare with stamp %s as a gap without creating past it",
+    async (stamp) => {
+      await spare("scheduler-spare", ORD, stamp);
+      const waiting = { ...scriptedClass([ORD]), spares: 1 };
+      waiting.where.set("scheduler-base", ORD);
+      waiting.silent.add("scheduler-spare");
+      const report = await world.pass(waiting);
+      expect(report.sparesCreated).toEqual([]);
+      expect(report.spent.map((s) => s.colo)).toEqual([ORD]);
+      expect(report.spareGaps).toEqual([{ classCode: SCHEDULER, colo: ORD }]);
+    },
+  );
+
+  test("reports a spare whose stamp expires during a later probe", async () => {
+    await spare("scheduler-spare", ORD, T0_MS - HOUR_MS + 1);
+    cls.silent.add("scheduler-spare");
+    const report = await world.pass(
+      {
+        ...cls,
+        observe: (name, hint) => {
+          if (hint !== null) {
+            world.clock += 1;
+            return Promise.resolve({ colo: ORD, markedColo: null });
+          }
+          return cls.observe(name, hint);
+        },
+      },
+      { verifiedMaxAgeMs: HOUR_MS },
+    );
+    expect(report.sparesUnregistered).toEqual([]);
     expect(report.sparesCreated).toEqual([]);
-    expect(report.spent.map((s) => s.colo)).toEqual([ORD]);
     expect(report.spareGaps).toEqual([{ classCode: SCHEDULER, colo: ORD }]);
+  });
+
+  // After a clock correction, an answer can refresh a row without replacing
+  // its future stamp. Both gap reports must judge the database's stamp.
+  test.each(["verified", "re-marked"] as const)(
+    "reports both gaps when the answering base and %s spare retain future stamps",
+    async (spareAction) => {
+      const futureStamp = T0_MS - HOUR_MS;
+      world.clock = futureStamp - 1;
+      await spare("scheduler-spare", ORD, futureStamp);
+      const answering = { ...scriptedClass([ORD]), spares: 1 };
+      answering.where.set("scheduler-base", ORD);
+      answering.where.set("scheduler-spare", ORD);
+      if (spareAction === "verified")
+        answering.marked.set("scheduler-spare", ORD);
+
+      const report = await world.pass(answering, { verifiedMaxAgeMs: HOUR_MS });
+      expect(report.verified).toEqual(["scheduler-base"]);
+      expect(report.sparesVerified).toEqual(["scheduler-spare"]);
+      if (spareAction === "re-marked") {
+        expect(report.sparesRemarked).toEqual(["scheduler-spare"]);
+      }
+      const db = world.handle();
+      const rows = [...(await readSlots(db)), ...(await readSpares(db))];
+      expect(rows.map((row) => row.verifiedAtMs)).toEqual([
+        futureStamp,
+        futureStamp,
+      ]);
+      expect(rows.map((row) => trustedAt(row, world.clock, HOUR_MS))).toEqual([
+        false,
+        false,
+      ]);
+      const gap = { classCode: SCHEDULER, colo: ORD };
+      expect(report.gaps).toEqual([gap]);
+      expect(report.spareGaps).toEqual([gap]);
+      expect(report.sparesCreated).toEqual([]);
+    },
+  );
+
+  test("a later stamp that defeats removal also withdraws prior coverage", async () => {
+    const base = "scheduler-base";
+    const spareName = "scheduler-spare";
+    await spare(spareName, ORD, T0_MS - HOUR_MS);
+    const moved = { ...scriptedClass([ORD]), spares: 1 };
+    moved.where.set(base, IAD);
+    moved.where.set(spareName, IAD);
+    const db = world.handle();
+    const futureStamp = world.clock + 1;
+    const observe = moved.observe;
+    moved.observe = async (name, hint) => {
+      if (name === base || name === spareName) {
+        // A write from an earlier invocation can land after the pass reads
+        // the row, even though the current pass now holds the lease.
+        const stamp = name === base ? stampVerified : stampSpareVerified;
+        await stamp(db, {
+          name,
+          colo: ORD,
+          opId: `later-${name}`,
+          atMs: futureStamp,
+        });
+      }
+      return await observe(name, hint);
+    };
+
+    const report = await world.pass(moved);
+    expect(report.unregistered).toEqual([]);
+    expect(report.sparesUnregistered).toEqual([]);
+    const rows = [...(await readSlots(db)), ...(await readSpares(db))];
+    expect(rows.map((row) => row.verifiedAtMs)).toEqual([
+      futureStamp,
+      futureStamp,
+    ]);
+    const gap = { classCode: SCHEDULER, colo: ORD };
+    expect(report.gaps).toEqual([gap]);
+    expect(report.spareGaps).toEqual([gap]);
+    expect(report.sparesCreated).toEqual([]);
+    expect(report.spent.map((entry) => entry.colo)).toEqual([ORD]);
   });
 
   // Taking a spare out matches the verification the pass read, so one another

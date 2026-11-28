@@ -40,7 +40,9 @@ keeps working; it just stops following the primary.
 
 **Status: 0.x, partly built.** Section [Status](#status) lists what exists and
 what is still design. 0.x releases make no compatibility promise to earlier 0.x
-releases.
+releases;
+[CONTRIBUTING.md](https://github.com/curlewlabs-com/d1-follow/blob/main/CONTRIBUTING.md#stability-before-10)
+says what may change.
 
 ## Why it exists
 
@@ -64,15 +66,17 @@ this package keeps the two together.
 
 ### Install
 
-The package is published as a GitHub release asset, not on the npm registry. It
-ships TypeScript source, so it needs a bundler or test runner that compiles
-TypeScript, as Wrangler and `@cloudflare/vitest-plugin` do:
+Each [GitHub release](https://github.com/curlewlabs-com/d1-follow/releases) has
+a package tarball and a README for that version. Pass the tarball's download URL
+to `bun add`. The lockfile records the tarball's integrity, and each release is
+immutable.
 
-```sh
-bun add https://github.com/curlewlabs-com/d1-follow/releases/download/v0.5.1/curlewlabs-com-d1-follow-0.5.1.tgz
-```
+This guide describes the source checkout. For local development, run
+`bun pm pack` in the checkout. From your app, run `bun add` with the tarball's
+absolute path, using the checkout directory and the filename printed by Bun.
 
-The lockfile records the tarball's integrity, and each release is immutable.
+The package ships TypeScript source. Use a bundler or test runner that compiles
+TypeScript, such as Wrangler or `@cloudflare/vitest-plugin`.
 
 The package has two schemas, exported as files:
 
@@ -84,6 +88,35 @@ The package has two schemas, exported as files:
   statement is idempotent (`IF NOT EXISTS`, `INSERT OR IGNORE`), so the
   creator's deploy can apply it whole every time (for example
   `wrangler d1 execute <creator-db> --remote --file node_modules/@curlewlabs-com/d1-follow/schema/creator.sql`).
+
+### What to import, and from which entry
+
+The package has two entries:
+
+- `@curlewlabs-com/d1-follow`, the main entry, for your objects, your creator
+  Worker and your operator tooling: the observers, the router, the lane, the
+  creator's pass and its configuration, the reads of the creator's database (the
+  registry, the spares, the modes, the release queue, the placement claim, the
+  standby lookup, and the audit's `readRegistrySnapshot` and
+  `readLedgerHistory`), `setMode`, `ledgerStatement` and the census.
+- `@curlewlabs-com/d1-follow/testing`, for your tests only: the creator's schema
+  as text (`CREATOR_SCHEMA_SQL`, equal to `schema/creator.sql`), the writes that
+  seed the creator's database with slots, spares and pending releases
+  (`registerSlot`, `registerSpare`, `stampSpareVerified`, `promoteSpare`,
+  `unregisterSpare`, `beginRelease`, `recordReleased`), and the release
+  statements `CREATOR_SQL.readReleaseDue` and `CREATOR_SQL.stampReleaseTried`
+  for measuring release costs on your database engine. The creator pass owns
+  these writes at runtime.
+
+`src/index.ts` and `src/testing.ts` list each entry's names.
+
+Use `trustedAt(row, nowMs, verifiedMaxAgeMs)` when routing or handing off to a
+slot or spare. It trusts a nonnegative Unix millisecond stamp inside your
+configured window and at or before the reader's clock. `trustedUntilMs` gives
+the exclusive end of that verification window and throws if the deadline exceeds
+the exact integer range. For standby dispatch, use `readTrustedStandby`'s
+`expiresAtMs`, which also accounts for the spare's release hold and the
+verification of a hinted base.
 
 ### Observe, in every object
 
@@ -122,12 +155,13 @@ const placement = placementOf(
 
 Before any of the request's own D1 work, call `routeRequest` with the placement,
 the object's own name, the request's hop count, and a lookup of trusted slots
-from the object's cached copy of the registry (`readSlots` against the creator's
-database; `registryReadDue` says when to read it again). A `forward` decision
-means calling that slot with a hop count of one and returning its answer, with
-its name as the routing hint. `hintAfter` gives the routing hint for a request
-served here. After a failed forward, `forwardCoolingDown` keeps the object
-serving locally for `ROUTE_FORWARD_COOLDOWN_MS`.
+(`trustedAt`) from the object's cached copy of the registry. Use `readSlots`
+against the creator's database and `registryReadDue` to decide when to read it
+again. A `forward` decision means calling that slot with a hop count of one and
+returning its answer, with its name as the routing hint. `hintAfter` gives the
+routing hint for a request served here. After a failed forward,
+`forwardCoolingDown` keeps the object serving locally for
+`ROUTE_FORWARD_COOLDOWN_MS`.
 
 ### Hold a singleton lane
 
@@ -137,7 +171,8 @@ holder) or `seed` (insert the default holder with `INSERT OR IGNORE` and decide
 again). After each unit of work, still inside the object's lock, advance the run
 with `nextLaneRun`; `handoffColo` names the colo to hand off to once the run
 reaches `LANE_HANDOFF_THRESHOLD`, and `readSlotsIn` finds the target slot there.
-The swap of the record itself is not built yet ([Status](#status)).
+Check it with `trustedAt` before handing off. The swap of the record itself is
+not built yet ([Status](#status)).
 
 ### Run the creator
 
@@ -238,16 +273,12 @@ it for that thing alone.
 - **Verified**: a slot is verified by an answer from its colo, and a spare by
   one from its colo holding the marker placed for that colo. Its `verifiedAtMs`
   is the latest such answer, and never moves back.
-- **Trusted**: whether a reader may use a slot or spare now. It is trusted while
-  its last verification is younger than the verified window
-  (`CreatorConfig.verifiedMaxAgeMs`), which the app configures. The registry
-  reads (`readSlots`, `readSlotsIn`) return rows with their `verifiedAtMs`
-  whether or not they are trusted, so the app checks the window before it
-  forwards to a slot or hands a lane to one; the standby lookup applies it
-  itself, with the release bound
-  ([Discover a standby](#discover-a-standby-after-a-missed-accept)). A pass
-  takes a slot or spare that is no longer trusted, and does not answer, out of
-  its table.
+- **Trusted**: whether a reader may use a slot or spare now. `trustedAt` checks
+  its stored `verifiedAtMs` against the app's verified window and the reader's
+  clock. The registry reads (`readSlots`, `readSlotsIn`) return the rows and
+  stamps, so the app calls `trustedAt` before it forwards or hands off. The
+  standby lookup also accounts for the release bound
+  ([Discover a standby](#discover-a-standby-after-a-missed-accept)).
 - **Candidate colo**: a colo the creator keeps a slot of each class in: one a
   creation of its own has landed in, or one a slot was registered in. The
   creator starts knowing none, and a colo stays a candidate once added.
@@ -257,7 +288,7 @@ it for that thing alone.
 - **Gap**: what a class lacks: no slot of the class in a candidate colo or the
   primary's colo, or, with its slot in the primary's colo, fewer spares there
   than it keeps. A pass's report lists each colo where a class has no trusted
-  slot (`gaps`), and each class with fewer verified spares in the primary's colo
+  slot (`gaps`), and each class with fewer trusted spares in the primary's colo
   than it keeps (`spareGaps`).
 - **Pass**: one run of the creator (`runCreatorPass`), once each cron period,
   under the pass lease.
@@ -290,6 +321,9 @@ it for that thing alone.
 - **Wait**: a region hint's time until its next round (`follow_hint_wait`),
   under the cap `CreatorConfig.maxBackoffMs`
   ([Pacing the probes](#pacing-the-probes)).
+- **Backoff**: a class's wait before its next attempts at the gap in the
+  primary's colo (`follow_backoff`), which doubles up to the cap
+  ([Pacing the attempts](#pacing-the-attempts)).
 - **Shadow** and **act**: the two modes of a class, a lane, and a stateless
   class's forwarding ([Modes](#modes)). Act makes every call that acts on an
   object or on traffic; shadow makes none.
@@ -399,43 +433,48 @@ invocations that overlap never fill the same gap twice:
   failed read costs the pass only what it would have done for the primary's gap.
 - **Observe.** It asks each registered slot where it is, through the app's
   observe call, which only observes and never changes storage, and records the
-  answer. A slot that answers from its colo is verified again. One that answers
-  from another colo is kept there, in act mode, when that colo is a candidate
-  where its class has no slot: the app's mark-in-place call has it mark itself
-  where it is, and its registry row moves, recorded as out of the old colo and
-  seeded in the new. Otherwise, or when the object does not take the mark, it
-  leaves the registry at once; one that does not answer leaves once its last
-  answer from its colo is older than the verified window, since a single missed
-  answer is not a move.
+  answer. A slot that answers from its colo refreshes its verification stamp.
+  One that answers from another colo is kept there, in act mode, when that colo
+  is a candidate where its class has no slot: the app's mark-in-place call has
+  it mark itself where it is, and its registry row moves, recorded as out of the
+  old colo and seeded in the new. Otherwise, or when the object does not take
+  the mark, it leaves the registry at once; one that does not answer leaves once
+  its last answer from its colo is older than the verified window, since a
+  single missed answer is not a move.
 - **Probe.** In act mode each class makes one creation through a region hint in
-  the region hint's round, and through every region hint on every pass while the
-  class has a young gap ([Pacing the probes](#pacing-the-probes)), intent before
-  act. It takes the class's next name number, then writes a creation intent
-  under the exact name that number makes; a creation whose intent cannot be
-  written does not run, and its number stays taken. Then it addresses the name
-  with the region hint and asks the new object where it is. An object that
-  landed in a colo where its class has no slot becomes a slot: the creator has
-  it write its placement marker, then registers it with the intent's outcome in
-  one batch. A batch that fails may have committed with its reply lost, so the
-  object keeps its marker and the pass counts it as registered until the pass
-  ends; the next pass finds it registered, or resolves its open intent. Any
-  other object holds no storage, so it ceases on its own, and the outcome
-  records its name as spent. An intent left without an outcome, by an answer
-  lost on the way back, is resolved on a later pass by observing the name. A
-  pass that cannot resolve a class's open intent makes no creation for that
-  class, probes included, so an outage cannot grow the open intents past what
-  one pass opens, its probes and attempts; its learning and refilling wait with
-  it. The pass whose creations first fail still makes the rest of them.
+  its round, and through every region hint on every pass while the class has a
+  gap ([Pacing the probes](#pacing-the-probes)), intent before act. It takes the
+  class's next name number, then writes a creation intent under the exact name
+  that number makes; a creation whose intent cannot be written does not run, and
+  its number stays taken. Then it addresses the name with the region hint and
+  asks the new object where it is. An object that landed in a colo where its
+  class has no slot becomes a slot: the creator has it write its placement
+  marker, then registers it with the intent's outcome in one batch. A batch that
+  fails may have committed with its reply lost, so the object keeps its marker
+  and the pass counts it as registered until the pass ends; the next pass finds
+  it registered, or resolves its open intent. Any other object holds no storage,
+  so it ceases on its own, and the outcome records its name as spent. An intent
+  left without an outcome, by an answer lost on the way back, is resolved on a
+  later pass by observing the name. A pass that cannot resolve a class's open
+  intent makes no creation for that class, probes included, so an outage cannot
+  grow the open intents past what one pass opens, its probes and attempts; its
+  learning and refilling wait with it. The pass whose creations first fail still
+  makes the rest of them.
 - **Fill the gap beside the primary.** When a class that acts has no slot in the
   primary's colo, or fewer spares there than it keeps, the pass spends the rest
-  of the class's budget there in attempts, through the region hint for the
+  of the class's budget there on attempts through the region hint for the
   primary's region, until the colo holds its slot and its spares. A primary
   whose region names no region hint gets none of these attempts: the probes are
-  all that reach its colo. The class's budget bounds them, and the gap's age
-  paces them: a gap is attempted on every pass while it is young, and once per
-  cap after that ([Pacing the attempts](#pacing-the-attempts)).
-- **Report gaps.** It reports each candidate colo with no trusted slot of a
-  class, and the primary's colo while it is no candidate.
+  all that reach its colo. Each class's budget bounds those attempts. A class
+  whose attempts there fill nothing backs off between attempts, so a colo the
+  region hint seldom reaches costs a few attempts a day
+  ([Pacing the attempts](#pacing-the-attempts)). The probes do not wait on that
+  backoff.
+- **Report gaps.** At the end of the pass, it reports each candidate or primary
+  colo with no trusted slot for a class. It also reports classes short of
+  trusted spares beside the primary. A write can succeed while retaining a stamp
+  ahead of the pass's clock, so verification activity can appear in a pass that
+  still reports a gap. An occupied place still counts toward the creation limit.
 - **Release.** A slot is released only when it is out of the registry, is no
   lane's holder, is not the deployment default, and, for a stateless class, has
   been out of the registry for a day. A release that fails is retried on later
@@ -511,8 +550,8 @@ Cloudflare in that colo.
 
 Most probes land beside a slot their class already has, and teach the creator
 nothing. So each region hint's probes are paced by what they teach, under the
-cap the attempts take too, `CreatorConfig.maxBackoffMs`, and a class with a
-young gap keeps probing on every pass.
+cap the attempts take too, `CreatorConfig.maxBackoffMs`, and a class with a gap
+probes through every region hint on every pass.
 
 - **Rounds.** A region hint with no wait is in its round: every class that acts
   probes through it on that pass. A round with at least one usable answer, a
@@ -522,22 +561,27 @@ young gap keeps probing on every pass.
   round with no usable answer leaves the wait as it was. A probe whose answer
   was lost, or that answered with no colo, counts for nothing in its round,
   whatever a later pass finds.
-- **A new colo ends every wait.** Any creation that lands in a colo that was no
-  candidate, a probe, an attempt or one a later pass resolves, deletes every
-  region hint's wait in the batch that adds the colo, and the pass that added it
-  writes no wait afterwards; its own rounds stay as they began, so every class
-  in it is paced alike, and the next pass's rounds are open to all of them. A
-  region hint just added has no wait, so its first pass is a round.
-- **A young gap keeps its class probing.** A probe is a creation for every gap
-  its class has, so the pass that makes the first creation for a gap begins its
-  record ([Pacing the attempts](#pacing-the-attempts)). While the gap is younger
-  than the cap, its class probes through every region hint on every pass,
-  whatever their waits. Those probes are no round and move no wait, though one
-  that lands in a new colo still ends every wait. Once the gap is old, its class
-  probes only in the region hints' rounds, as a class with no gap does.
+- **A new colo ends every wait.** Any colo that joins the candidates, where a
+  creation landed (a probe, an attempt or one a later pass resolves) or a slot
+  is registered, deletes every region hint's wait in the batch that adds it, in
+  either mode, and the pass that added it writes no wait afterwards; its own
+  rounds stay as they began, so every class in it is paced alike, and the next
+  pass's rounds are open to all of them. A region hint just added has no wait,
+  so its first pass is a round.
+- **A class with a gap probes through every region hint.** A class with no gap
+  probes through a region hint only in the region hint's round. A class with a
+  gap probes through every region hint on every pass, whatever their waits, as
+  it would with no pacing at all. A gap is a colo the pass judges, every
+  candidate and the primary's, with no slot of the class, or, with its slot in
+  the primary's colo, fewer spares there than it keeps. Nothing about a gap is
+  stored: the pass reads it from the registry as it stands before each probe, so
+  a probe that fills the class's last gap sends no more probes outside their
+  rounds. A pass that cannot read where the primary is judges the candidate
+  colos alone. Probes outside a region hint's round are no round and move no
+  wait, though one that lands in a new colo still ends every wait.
 - **Thresholds, not timers.** A wait ends on the first pass that begins at or
-  after it, less half a pass, as the attempts' thresholds do. The time between
-  two rounds is a whole number of passes, can run up to a pass past the cap, and
+  after it, less half a pass, as with attempt backoff. The time between two
+  rounds is a whole number of passes, can run up to a pass past the cap, and
   runs longer when passes are missed. A cap no longer than a pass and a half
   paces nothing, since even a wait of the whole cap would end by the next pass:
   every pass is a round, and no wait is written.
@@ -545,22 +589,20 @@ young gap keeps probing on every pass.
   own length, is dropped and the round runs, so a cap since lowered, a clock
   that ran backward or a hand edit never silences the probes. So is a wait set
   before the newest candidate colo joined: the round that set it did not know of
-  the colo, as when a pass with every class in shadow, or an older build, added
-  it and ended no wait. A pass in which a class acts also deletes the wait of a
-  region hint the creator no longer probes through, such as the app's own region
-  hint its configuration has since changed, so the region hint's first round is
-  open if it comes back.
+  the colo, as when an older build, which keeps no waits, added it and ended
+  none. A pass also deletes the wait of a region hint the creator no longer
+  probes through, such as the app's former region hint after a configuration
+  change, so the region hint's first round is open if it comes back.
 - **Fenced by the lease.** Each write of a wait, and the batch that adds a colo
   and deletes the waits, names the pass lease in its own statements, so a pass
   that stalled and lost its lease cannot put back a wait the pass holding it
   deleted.
-- **Shadow** makes no probe and writes no wait, and logs the region hints it
-  would probe through. A pass with every class in shadow still adds a registered
-  slot's colo to the candidates, so the colo is not lost if the slot then
-  leaves, but ends no wait, and reports that as a failure while a wait stands;
-  the first pass in which a class acts drops each such wait. A pass's report
-  names the region hints a class that acts probed through (`regionHintsProbed`),
-  beside every region hint the creator holds (`regionHints`).
+- **Shadow** makes no probe, so it doubles no wait, and logs the region hints it
+  would probe through. The rest of the pacing's state is kept in either mode: a
+  colo a pass adds ends every wait. The pass deletes invalid waits and waits for
+  region hints it no longer holds. A pass's report names the region hints a
+  class that acts probed through (`regionHintsProbed`), beside every region hint
+  the creator holds (`regionHints`).
 
 What the cap bounds is the cost of a steady day: a region hint whose rounds
 teach nothing is probed once per class per cap, where it was probed once per
@@ -570,66 +612,32 @@ taking a fifth of a region hint's landings is learned within a day about one
 time in three, within three days about three times in four, and within a week
 about 19 times in 20, where a probe on every pass learned it within hours. A
 primary that moves into a colo no creation has reached does not wait on that:
-its colo is a gap from the pass that sees it, and the gap is young.
+its colo is a gap from the pass that sees it, and its class probes through every
+region hint until the gap closes.
 
-That is the trade, and one cap carries both sides of it: the longer the cap, the
-cheaper a steady day and the slower a new colo is learned, and the longer a
-fresh gap keeps its class probing and attempting on every pass.
+That is the trade, and the cap carries it: the longer the cap, the cheaper a
+steady day and the slower a new colo is learned. A class with a gap is not
+paced, so no state of the creator costs more than probing on every pass, and a
+gap no creation can fill holds its class at that rate until it closes.
 
 ### Pacing the attempts
 
-The attempts at the gap in the primary's colo are paced by the gap's age, under
-one cap, `CreatorConfig.maxBackoffMs`. A gap is young for the cap from the pass
-that made the first creation for it, its class's probe or an attempt at it, and
-is attempted on every pass while it is young. After that it is attempted when
-the cap has passed since its last attempt. A fresh gap gets the full attempt
-rate while a move most needs it filled, and a colo the region hint seldom
-reaches costs one round of attempts per cap once its first cap has passed. At an
-hourly pass and a one-day cap, a gap no attempt fills gets about 24 rounds in
-its first day and one a day after.
+The attempts at the gap in the primary's colo back off while they fill nothing,
+under the same cap, `CreatorConfig.maxBackoffMs`. A pass whose attempts left the
+gap open sets its class's backoff: two passes first, so a single pass is
+skipped, then twice the last backoff, up to the cap. The class attempts again on
+the first pass that begins at or after the backoff ends, less half a pass. The
+probes do not wait on it.
 
-- **The record.** The pass that makes a gap's first creation records when it
-  began, and each pass that attempts it records that attempt, each in the batch
-  that writes the creation's intent, before its call: neither stands without the
-  other, and a pass that stops partway has recorded what it created, and fails
-  toward fewer attempts, never more. A gap's age is wall time from its first
-  creation, whether or not later passes can create: a class in shadow, or one
-  with an open intent, makes no creation, and its gap ages all the same.
-- **Young again.** A record no attempt has followed since it began has paced no
-  attempt: a probe began it while the primary was elsewhere, or while the
-  primary's region named no region hint. The first pass that can attempt the gap
-  starts the record over, and the gap is young again from then, for its class's
-  probes as for its attempts.
-- **Its end.** A pass deletes a gap's record when it sees the gap filled, in the
-  batch that registers the slot, or the last spare, that fills it, or when it
-  sees that the class no longer has it: a colo that is neither a candidate nor
-  the primary's, or a shortfall of spares in a colo the primary has left. A gap
-  that returns is a new one, young again.
-- **Its kind.** A record keeps what the class lacks: its slot in the colo, or,
-  with its slot in the primary's colo, the spares it keeps there. A pass that
-  sees the gap change kind deletes the record, and the gap is a new one. So a
-  shortfall of spares that has waited past its first day does not hold back the
-  attempts once the slot beside the primary is lost too, and a probe that
-  restores the slot leaves the remaining shortfall a fresh gap. The pass reads
-  the gap after its probes, so a probe that changes it counts before any
-  attempt. A pass that cannot read where the primary is makes no attempts, since
-  it cannot tell which colo the attempts are for, or whether a shortfall of
-  spares is still one. It deletes only the record of a missing slot the class
-  now holds, which is closed or a shortfall of spares, a new gap either way, and
-  leaves every other record as it is.
-- **Thresholds, not timers.** Each threshold is read by a pass: it ends on the
-  first pass that begins at or after it, less half a pass, so a cron that fires
-  a little early is not taken for one that came too soon. The time between two
-  attempts at an old gap is a whole number of passes, and can run up to a pass
-  past the cap, and longer when passes are missed. A cap no longer than a pass
-  paces nothing.
-- **State the pass cannot trust.** A record with a time ahead of the pass, or an
-  attempt before it began, is dropped and the attempts run, so a clock that ran
-  backward or a hand edit never silences them.
-- **Fenced by the lease.** Each write of a record names the pass lease in its
-  own statement, so a pass that stalled and lost its lease cannot put back a
-  record the pass holding it deleted.
-- **Shadow** writes no record, and logs whether the attempts are due.
+- **Its reset.** A pass that finds the class its slot and spares in the
+  primary's colo, or in which the class gained or lost a slot anywhere, by a
+  creation, a move, a promoted spare or a slot leaving the registry, clears the
+  backoff, so the next gap starts without it.
+- **An unread primary.** A pass that cannot read where the primary is makes no
+  attempts, since it cannot tell which colo they are for, and leaves the backoff
+  as it is.
+- **Shadow** makes no attempt and sets no backoff, and logs whether it would
+  attempt the gap. A slot its class gains or loses still clears the backoff.
 
 A pass creates no more than the bound allows whatever the pacing: per class, one
 probe through each region hint and its budget.
@@ -645,14 +653,14 @@ creator's pass, which keeps each class's spares in the primary's colo, verifies
 them by their marker, marks one again where it is when it answers there without
 it, takes them out when the primary moves, promotes one when the primary's colo
 loses its base slot, and takes out any beyond the class's count, keeping
-verified ones first; a spare counts against the count once registered and toward
-the class's readiness only once verified (`src/creator-spares.ts`). An app sets
-each class's count (`CreatorClass.spares`). A caller can discover a trusted
-standby as described below. The caller owns execution and its placement audit.
-An app may keep spares of a class beside the base slot in the colo its primary
-is in, and only there: that is where a request is served and where a lane hands
-off, so it is where a colo-mate is worth its observe call. `follow_slot`'s key
-is `(class_code, colo)`, which gives every slot of a class in a colo the same
+verified ones first. A spare occupies its place once registered and contributes
+to coverage when the pass trusts its stamp at the end. An app sets each class's
+count (`CreatorClass.spares`). A caller can discover a trusted standby as
+described below. The caller owns execution and its placement audit. An app may
+keep spares of a class beside the base slot in the colo its primary is in, and
+only there: that is where a request is served and where a lane hands off, so it
+is where a colo-mate is worth its observe call. `follow_slot`'s key is
+`(class_code, colo)`, which gives every slot of a class in a colo the same
 identity, so a spare cannot be a row there, and re-keying that table would need
 every reader cut over behind rollback floors. So the registry stays as it is,
 holding the base slots, and the spares go in a table of their own, keyed by
@@ -774,8 +782,6 @@ creator's claim on a name in one read of its registry and release queue:
 `registered` with its class for a base slot or spare, `pending_release` with its
 class and `unregisteredAtMs` for a name the creator has unregistered and not yet
 released, or `null` for neither. It throws on conflicting claims.
-`registeredClassOf` answers only whether a name is registered now, so a mutation
-receiver uses `readPlacementClaim` instead.
 
 A placement or release receiver that enforces the guard reads the claim from the
 primary, uncached, when the call arrives, and refuses:
@@ -812,13 +818,13 @@ The tool's state is split by who reads it on a hot path:
 - **The creator's database: the registry, its spares, the ledger, the modes, and
   the creator's own working state** (the candidate colos, the region hints it
   added, each region hint's wait before its next round of probes, the name
-  counter, the open creation intents, the objects waiting for release, the
-  record of each gap a pass has created for, and the pass lease). An overdue
-  accept can trigger a standby lookup. A stateless object reads the registry and
-  its mode in the background, cached, at most once every ten minutes. A lane
-  reads them only when its run reaches the threshold. The creator and the audit
-  read them on their own schedules. The app binds the creator's database for
-  those reads. Its mutation receivers enforce the
+  counter, the open creation intents, the objects waiting for release, each
+  class's attempt backoff, and the pass lease). An overdue accept can trigger a
+  standby lookup. A stateless object reads the registry and its mode in the
+  background, cached, at most once every ten minutes. A lane reads them only
+  when its run reaches the threshold. The creator and the audit read them on
+  their own schedules. The app binds the creator's database for those reads. Its
+  mutation receivers enforce the
   [placement guard](#guard-placement-and-release).
 
 The creator copies each lane change from the change log into the ledger on its
@@ -877,9 +883,9 @@ reach it from the lane change log, copied once per lane and sequence number.
 Each kind's identity is in typed columns the schema requires for that kind, and
 the free-text detail is for people only. Where an act can fail midway, its
 intent is written first, so a creation whose answer is lost still leaves a
-record to resolve. A lane's mode changes are the one history an app reads back
-(`readLaneModeChanges`), to tell what a mode was during an interval the mode
-table's current row cannot speak for.
+record to resolve. `readLaneModeChanges` gives a lane's mode history for an
+interval the mode table's current row cannot speak for. The audit uses
+`readLedgerHistory` when it needs to trace an object's registration or release.
 
 ## Census
 
@@ -897,9 +903,13 @@ or spare whose object no longer does. The census releases nothing.
 
 ## Schema changes
 
-The tool's schemas change rarely, and only additively: a new table, a new
-nullable or defaulted column, a new index. Nothing is renamed, dropped or
-retyped, and no constraint is tightened on a table that holds rows. So every
+The tool's schemas change rarely. A table a published release created changes
+only additively: a new nullable or defaulted column, a new index that is not
+unique. Nothing in it is renamed, dropped or retyped, and no constraint on it is
+tightened, because a database that release built may exist and that release's
+build may still write to it. A value such a table stores keeps its meaning, as
+the mode codes do when a mode is renamed, so an older build reads a newer
+build's rows as it would have written them. A new table is additive. So every
 deploy is windowless. A schema change lands ahead of the code that uses it, the
 build before it keeps working against the new schema, and rolling code back
 needs no database step. The app applies `lane.sql`'s changes through its own
@@ -907,6 +917,10 @@ schema process, and the creator's deploy applies `creator.sql` whole on every
 deploy, which is why each statement in it is `IF NOT EXISTS`. A column added to
 a table that already exists needs a step of its own that the deploy runs only
 when the column is missing.
+
+A table no release has shipped may change in any way until one does. The package
+is installed from its releases, so no database a release built holds that table
+yet.
 
 The ledger and the lane change log grow for the life of the environment, so no
 statement may walk either. The store's tests read SQLite's plan for each store

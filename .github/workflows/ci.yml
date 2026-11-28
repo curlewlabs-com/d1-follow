@@ -39,6 +39,7 @@ jobs:
           tar -tzf "$RUNNER_TEMP"/curlewlabs-com-d1-follow-*.tgz | sort > "$RUNNER_TEMP/packed.txt"
           cat "$RUNNER_TEMP/packed.txt"
           grep -qx 'package/src/index.ts' "$RUNNER_TEMP/packed.txt"
+          grep -qx 'package/src/testing.ts' "$RUNNER_TEMP/packed.txt"
           grep -qx 'package/schema/creator.sql' "$RUNNER_TEMP/packed.txt"
           grep -qx 'package/schema/lane.sql' "$RUNNER_TEMP/packed.txt"
           grep -qx 'package/LICENSE-MIT' "$RUNNER_TEMP/packed.txt"
