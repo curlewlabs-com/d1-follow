@@ -1,3 +1,4 @@
 bun.lock
 # Keep the published freezer's output reproducible byte for byte.
 src/queries/backoff.generated.ts
+src/queries/pass-lease.generated.ts

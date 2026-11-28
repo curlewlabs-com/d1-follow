@@ -3,7 +3,8 @@
 // the same gap twice. It owns that table alone, the condition other writes
 // guard on included, and the error a pass raises on finding the lease taken,
 // and runs over the shared statement handle (sql-database.ts).
-import type { SqlDatabase } from "./sql-database";
+import { PASS_LEASE_QUERIES } from "./queries/pass-lease.generated";
+import { prepareBound, type SqlDatabase } from "./sql-database";
 
 // True while the pass bound to its one parameter, the lease's holder, still
 // holds the lease. A write that a pass which lost its lease must not make
@@ -19,14 +20,13 @@ export class LeaseLost extends Error {}
 // Every statement this module runs, so the query-plan test
 // (query-plans.test.ts) checks each one's plan beside the stores'.
 export const PASS_LEASE_SQL = {
-  // Takes the lease only when no claim stands; RETURNING is empty otherwise.
+  // RETURNING is empty while a claim stands. The freezer renders this INSERT
+  // with SELECT, adding a constant-row scan to its plan.
   claimPass:
     "INSERT INTO follow_pass (id, holder, claimed_until_ms) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET holder = excluded.holder, claimed_until_ms = excluded.claimed_until_ms WHERE follow_pass.claimed_until_ms <= ? RETURNING holder",
   // Extends the lease only for the pass that still holds it.
-  renewPass:
-    "UPDATE follow_pass SET claimed_until_ms = ? WHERE id = 1 AND holder = ? RETURNING holder",
-  releasePass:
-    "UPDATE follow_pass SET claimed_until_ms = ? WHERE id = 1 AND holder = ?",
+  renewPass: PASS_LEASE_QUERIES.renewPass.sql,
+  releasePass: PASS_LEASE_QUERIES.releasePass.sql,
 } as const;
 
 // Claims the creator's pass lease for `holder` until `nowMs + leaseMs`, unless
@@ -51,10 +51,13 @@ export async function renewPass(
   db: SqlDatabase,
   renewal: { readonly holder: string; readonly untilMs: number },
 ): Promise<boolean> {
-  const { results } = await db
-    .prepare(PASS_LEASE_SQL.renewPass)
-    .bind(renewal.untilMs, renewal.holder)
-    .all();
+  const { results } = await prepareBound(
+    db,
+    PASS_LEASE_QUERIES.renewPass.bound({
+      holder: renewal.holder,
+      untilMs: renewal.untilMs,
+    }),
+  ).all();
   return results.length > 0;
 }
 
@@ -63,8 +66,11 @@ export async function releasePass(
   db: SqlDatabase,
   release: { readonly holder: string; readonly nowMs: number },
 ): Promise<void> {
-  await db
-    .prepare(PASS_LEASE_SQL.releasePass)
-    .bind(release.nowMs, release.holder)
-    .run();
+  await prepareBound(
+    db,
+    PASS_LEASE_QUERIES.releasePass.bound({
+      holder: release.holder,
+      nowMs: release.nowMs,
+    }),
+  ).run();
 }
