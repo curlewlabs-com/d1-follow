@@ -267,6 +267,11 @@ describe("region hints", () => {
     cls.where.set("scheduler-ord", ORD);
     const report = await world.pass(cls);
     expect(report.spent.map((o) => o.name)).toEqual(["scheduler-test-enam-1"]);
+    expect(report.primary).toEqual({
+      colo: DEN,
+      region: "MARS",
+      regionHint: null,
+    });
     expect(report.gaps).toEqual([{ classCode: SCHEDULER, colo: DEN }]);
     expect(await readBackoff(world.handle())).toEqual(new Map());
   });

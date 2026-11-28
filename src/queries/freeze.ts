@@ -16,6 +16,7 @@ import { LANE_TARGET_QUERIES } from "./lane-target";
 import { STANDBY_QUERIES } from "./standby";
 import { AUDIT_QUERIES } from "./audit";
 import { APP_LANE_QUERIES } from "./app-lane";
+import { PRIMARY_QUERIES } from "./primary";
 
 const registries = [
   {
@@ -92,6 +93,11 @@ const registries = [
     module: "app-lane",
     exportName: "APP_LANE_QUERIES",
     registry: APP_LANE_QUERIES,
+  },
+  {
+    module: "primary",
+    exportName: "PRIMARY_QUERIES",
+    registry: PRIMARY_QUERIES,
   },
 ];
 
