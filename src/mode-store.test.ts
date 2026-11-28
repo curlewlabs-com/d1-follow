@@ -3,6 +3,7 @@
 // ledger's mode rows alone.
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
+import { recordLaneChange } from "./ledger-store";
 import { readLaneModeChanges, readModes, setMode } from "./mode-store";
 import type { SqlDatabase } from "./sql-database";
 import { sqliteHandle } from "./sqlite-test-handle";
@@ -82,6 +83,16 @@ describe("a lane's mode changes", () => {
     await change("act", AT_MS + 2_000);
     await change("shadow", AT_MS + 1_000);
     await change("act", AT_MS, 2);
+    // The same lane also has ledger rows without a mode.
+    await recordLaneChange(db, {
+      opId: "lane-seed",
+      laneCode: 1,
+      seq: 1,
+      fromHolder: null,
+      toHolder: "holder",
+      changedAtMs: AT_MS,
+      changedBy: "seeded",
+    });
     await setMode(db, {
       kind: "class",
       code: 1,

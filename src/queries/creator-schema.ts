@@ -1,11 +1,17 @@
 // Typed declarations of the creator database columns used during query authoring.
-import { defineTable, SqliteScalars } from "@curlewlabs-com/d1-typed-query";
+import {
+  defineTable,
+  nullable,
+  SqliteScalars,
+} from "@curlewlabs-com/d1-typed-query";
 
 const backoff = "follow_backoff";
 const pass = "follow_pass";
 const colo = "follow_colo";
 const regionHint = "follow_region_hint";
 const hintWait = "follow_hint_wait";
+const mode = "follow_mode";
+const ledger = "follow_ledger";
 
 export const creatorTables = {
   [backoff]: defineTable(backoff, {
@@ -30,5 +36,27 @@ export const creatorTables = {
     region_hint: SqliteScalars.text,
     wait_ms: SqliteScalars.integer,
     due_at_ms: SqliteScalars.integer,
+  }),
+  [mode]: defineTable(mode, {
+    subject_kind: SqliteScalars.integer,
+    subject_code: SqliteScalars.integer,
+    mode: SqliteScalars.integer,
+    changed_at_ms: SqliteScalars.integer,
+  }),
+  [ledger]: defineTable(ledger, {
+    id: SqliteScalars.integer,
+    op_id: SqliteScalars.text,
+    at_ms: SqliteScalars.integer,
+    kind: SqliteScalars.integer,
+    class_code: nullable(SqliteScalars.integer),
+    name: nullable(SqliteScalars.text),
+    object_id: nullable(SqliteScalars.text),
+    colo: nullable(SqliteScalars.text),
+    lane_code: nullable(SqliteScalars.integer),
+    lane_seq: nullable(SqliteScalars.integer),
+    from_name: nullable(SqliteScalars.text),
+    changed_by: nullable(SqliteScalars.integer),
+    mode: nullable(SqliteScalars.integer),
+    detail: nullable(SqliteScalars.text),
   }),
 } as const;

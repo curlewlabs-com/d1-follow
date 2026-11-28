@@ -5,6 +5,7 @@ import { BACKOFF_QUERIES } from "./backoff";
 import { PASS_LEASE_QUERIES } from "./pass-lease";
 import { CANDIDATE_QUERIES } from "./candidates";
 import { HINT_WAIT_QUERIES } from "./hint-wait";
+import { MODE_QUERIES } from "./mode";
 
 const registries = [
   {
@@ -26,6 +27,11 @@ const registries = [
     module: "hint-wait",
     exportName: "HINT_WAIT_QUERIES",
     registry: HINT_WAIT_QUERIES,
+  },
+  {
+    module: "mode",
+    exportName: "MODE_QUERIES",
+    registry: MODE_QUERIES,
   },
 ];
 

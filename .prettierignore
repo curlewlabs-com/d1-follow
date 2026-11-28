@@ -4,3 +4,4 @@ src/queries/backoff.generated.ts
 src/queries/pass-lease.generated.ts
 src/queries/candidates.generated.ts
 src/queries/hint-wait.generated.ts
+src/queries/mode.generated.ts
