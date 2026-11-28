@@ -51,6 +51,10 @@
     {
       "path": "src/queries/standby.generated.ts",
       "reason": "The pinned freezer emits its own type assertions. CI compares this file with fresh output and typechecks it."
+    },
+    {
+      "path": "src/queries/audit.generated.ts",
+      "reason": "The pinned freezer emits its own type assertions. CI compares this file with fresh output and typechecks it."
     }
   ]
 }

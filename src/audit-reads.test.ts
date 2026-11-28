@@ -166,6 +166,12 @@ describe("an object's ledger history", () => {
 
   test("reads every row about the object in ledger insertion order", async () => {
     const spare = await releasedSpare();
+    // Many objects share the ledger; the requested object's seek must not
+    // return an unrelated registration.
+    await registerSlot(db, row(STATELESS_CLASS, MIA, "other"), {
+      opId: "seed-other-object",
+      kind: "seeded",
+    });
     const entry = (kind: LedgerKind, atMs: number, colo: Colo | null) => ({
       kind,
       atMs,
