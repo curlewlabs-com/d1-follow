@@ -5,19 +5,12 @@
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Colo } from "./colo";
-import { CREATOR_APP_SQL } from "./app-lane-reads";
 import { AUDIT_SQL, readLedgerHistory } from "./audit-reads";
 import { takeCensus } from "./census";
 import { sqliteHandle } from "./sqlite-test-handle";
-import { CANDIDATE_SQL } from "./candidate-store";
-import { HINT_WAIT_SQL } from "./hint-wait-store";
-import {
-  LANE_TARGET_SQL,
-  readSlotNamed,
-  readSlotsIn,
-} from "./lane-target-store";
-import { registeredClassOf, SLOT_IDENTITY_SQL } from "./slot-identity";
-import { registerSpare, SPARE_SQL } from "./spare-store";
+import { readSlotNamed, readSlotsIn } from "./lane-target-store";
+import { registeredClassOf } from "./slot-identity";
+import { registerSpare } from "./spare-store";
 import {
   beginCreation,
   beginRelease,
@@ -812,38 +805,6 @@ describe("backoff", () => {
   });
 });
 
-describe("query plans", () => {
-  // follow_ledger keeps every record for the life of the environment, so a
-  // statement that walks it costs more on every pass. Each plan is SQLite's
-  // own, read with the schema applied. A step on the ledger must name the index
-  // it searches: SQLite reports a lookup no index serves as a bare
-  // "SEARCH follow_ledger", not as SCAN, so looking for SCAN alone misses it.
-  test.each(
-    Object.entries({
-      ...CREATOR_SQL,
-      ...AUDIT_SQL,
-      ...CANDIDATE_SQL,
-      ...HINT_WAIT_SQL,
-      ...LANE_TARGET_SQL,
-      ...SPARE_SQL,
-      ...SLOT_IDENTITY_SQL,
-    }),
-  )("%s searches follow_ledger only through an index", (_, sql) => {
-    const plan = sqlite.query(`EXPLAIN QUERY PLAN ${sql}`).all() as {
-      detail: string;
-    }[];
-    expect(
-      plan
-        .map((step) => step.detail)
-        .filter(
-          (detail) =>
-            /\bfollow_ledger\b/.test(detail) &&
-            !/^SEARCH follow_ledger USING (?!AUTOMATIC)/.test(detail),
-        ),
-    ).toEqual([]);
-  });
-});
-
 describe("the release read's plan", () => {
   // The pending set has no bound of its own, so the pass's read of it must walk
   // the due index in its order and stop at its LIMIT: a sort would read every
@@ -906,31 +867,4 @@ describe("the ledger history's plan", () => {
       "no such index",
     );
   });
-});
-
-describe("app-database query plans", () => {
-  // The change log is kept for the life of the environment, so the creator's
-  // read of it must search its key, the lane then the sequence number; the
-  // lane record is a row per lane. Each plan is SQLite's, read with lane.sql.
-  test.each(Object.entries(CREATOR_APP_SQL))(
-    "%s searches follow_lane_change only through its key",
-    async (_, sql) => {
-      const app = new Database(":memory:");
-      app.run(
-        await Bun.file(new URL("../schema/lane.sql", import.meta.url)).text(),
-      );
-      const plan = app.query(`EXPLAIN QUERY PLAN ${sql}`).all() as {
-        detail: string;
-      }[];
-      expect(
-        plan
-          .map((step) => step.detail)
-          .filter(
-            (detail) =>
-              /\bfollow_lane_change\b/.test(detail) &&
-              !/^SEARCH follow_lane_change USING (?!AUTOMATIC)/.test(detail),
-          ),
-      ).toEqual([]);
-    },
-  );
 });

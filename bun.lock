@@ -5,12 +5,15 @@
     "": {
       "name": "@curlewlabs-com/d1-follow",
       "devDependencies": {
+        "@curlewlabs-com/d1-query-plan-gate": "https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz",
         "@types/bun": "1.4.4",
         "typescript": "7.0.2",
       },
     },
   },
   "packages": {
+    "@curlewlabs-com/d1-query-plan-gate": ["@curlewlabs-com/d1-query-plan-gate@https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz", {}, "sha512-D8K1pAcsJ61/CsL0eQ9w0bt7OSy/Es+eDXx06NFeoqehkmjYwriHdEaZluGf/yFBNgPEhfHDHd+B5RX+W+lMRw=="],
+
     "@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
 
     "@types/node": ["@types/node@26.6.6", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog=="],

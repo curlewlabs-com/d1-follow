@@ -14,8 +14,8 @@ import {
 const registeredByName =
   "SELECT class_code FROM (SELECT name, class_code FROM follow_slot UNION ALL SELECT name, class_code FROM follow_spare) WHERE name = ?1";
 
-// Every statement this module runs, so the store's tests check each one's
-// query plan beside the rest.
+// Every statement this module runs, so the query-plan test
+// (query-plans.test.ts) checks each one's plan beside the rest.
 export const SLOT_IDENTITY_SQL = {
   // Each arm searches its table's name index: SQLite pushes the outer
   // predicate into a UNION ALL subquery.

@@ -16,9 +16,9 @@ import {
 import { HINT_WAIT_SQL } from "./hint-wait-store";
 import { HOLDS_PASS_LEASE } from "./pass-lease";
 
-// Every statement this module runs, for the store's query-plan test beside
-// CREATOR_SQL's. Each table holds a row per colo or region hint Cloudflare places
-// objects in, so a full read is a handful of rows.
+// Every statement this module runs, for query-plans.test.ts. Each table
+// holds a row per colo or region hint Cloudflare places objects in, so a full
+// read stays bounded by the placement roster.
 export const CANDIDATE_SQL = {
   readColos: "SELECT colo FROM follow_colo ORDER BY added_at_ms, colo",
   newestColoAt: "SELECT MAX(added_at_ms) AS added_at_ms FROM follow_colo",
