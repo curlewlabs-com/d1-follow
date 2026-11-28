@@ -1,7 +1,7 @@
 // The query plans of every statement the package runs that reads or writes a
 // table, held by d1-query-plan-gate. Over each database's statements: no SCAN
-// of a table a statement names except the whole-table reads listed with their
-// bounds below, no index range seek bounded only above, no automatic index, and
+// of a table a statement names except the listed operations with their bounds,
+// no index range seek bounded only above, no automatic index, and
 // no filter after an index seek except in the statements listed with what
 // bounds their walk. Each plan is SQLite's own, read with the schema applied and
 // no statistics, as the stores' own plan tests read theirs.
@@ -18,6 +18,7 @@ import {
   type ScanRuleContext,
 } from "@curlewlabs-com/d1-query-plan-gate";
 import { CREATOR_APP_SQL } from "./app-lane-reads";
+import { AUDIT_SQL } from "./audit-reads";
 import { CANDIDATE_SQL } from "./candidate-store";
 import { CREATOR_SQL } from "./creator-store";
 import { HINT_WAIT_SQL } from "./hint-wait-store";
@@ -54,17 +55,17 @@ interface Sweep {
   readonly registries: Readonly<
     Record<string, Readonly<Record<string, string>>>
   >;
-  // Each statement a plan lets SCAN a table, with what bounds the table.
-  readonly wholeTableReads: Readonly<Record<string, string>>;
+  // Each statement and table a plan lets SCAN, with what bounds that table.
+  readonly tableScans: Readonly<Record<string, string>>;
   // Each statement whose index walk filters entries after its seek, with
   // what bounds the entries it walks past.
   readonly walkedFilters: Readonly<Record<string, string>>;
 }
 
-// GAP_SQL is left out: #43 removes gap-store.ts and its statements.
 const CREATOR_DATABASE: Sweep = {
   schema: "../schema/creator.sql",
   registries: {
+    AUDIT_SQL,
     CREATOR_SQL,
     CANDIDATE_SQL,
     HINT_WAIT_SQL,
@@ -74,19 +75,24 @@ const CREATOR_DATABASE: Sweep = {
     SPARE_SQL,
     STANDBY_SQL,
   },
-  wholeTableReads: {
-    "CREATOR_SQL.readSlots": "a row per class and colo it holds a slot in",
-    "CREATOR_SQL.readModes": "a row per class and lane",
-    "CREATOR_SQL.readOpenIntents":
+  tableScans: {
+    "CREATOR_SQL.readSlots: follow_slot":
+      "a row per class and colo it holds a slot in",
+    "CREATOR_SQL.readModes: follow_mode": "a row per class and lane",
+    "CREATOR_SQL.readOpenIntents: follow_open_intent":
       "a row per creation in flight; finishing one deletes it",
-    "CREATOR_SQL.readReleasePending":
+    "CREATOR_SQL.readReleasePending: follow_release_pending":
       "an operator's read of the whole release queue; no pass runs it",
-    "CREATOR_SQL.readBackoff": "a row per class",
-    "CANDIDATE_SQL.readColos": "a row per candidate colo",
-    "CANDIDATE_SQL.readRegionHints": "a row per region hint",
-    "HINT_WAIT_SQL.readWaits": "at most a row per region hint",
-    "HINT_WAIT_SQL.deleteEveryWait": "at most a row per region hint",
-    "SPARE_SQL.readSpares": "the spares each class keeps in each colo",
+    "CREATOR_SQL.readBackoff: follow_backoff": "a row per class",
+    "CANDIDATE_SQL.readColos: follow_colo": "a row per candidate colo",
+    "CANDIDATE_SQL.readRegionHints: follow_region_hint":
+      "a row per region hint",
+    "HINT_WAIT_SQL.readWaits: follow_hint_wait":
+      "at most a row per region hint",
+    "HINT_WAIT_SQL.deleteEveryWait: follow_hint_wait":
+      "at most a row per region hint",
+    "SPARE_SQL.readSpares: follow_spare":
+      "the spares each class keeps in each colo",
   },
   walkedFilters: {
     "CREATOR_SQL.readReleaseDue":
@@ -101,7 +107,9 @@ const CREATOR_DATABASE: Sweep = {
 const APP_DATABASE: Sweep = {
   schema: "../schema/lane.sql",
   registries: { CREATOR_APP_SQL },
-  wholeTableReads: { "CREATOR_APP_SQL.laneHolders": "a row per lane" },
+  tableScans: {
+    "CREATOR_APP_SQL.laneHolders: follow_lane": "a row per lane",
+  },
   walkedFilters: {},
 };
 
@@ -152,12 +160,10 @@ describe.each([
     const { queries, context, plans } = await sweep(input);
     const scanned = queries.flatMap(([name, { sql }]) =>
       qScanFindings(name, sql, plans.get(name) ?? [], context).map(
-        (finding) => finding.q ?? name,
+        (finding) => `${name}: ${finding.table}`,
       ),
     );
-    expect([...new Set(scanned)].sort()).toEqual(
-      Object.keys(input.wholeTableReads).sort(),
-    );
+    expect(scanned.sort()).toEqual(Object.keys(input.tableScans).sort());
   });
 
   // A seek bounded only above walks to the oldest row the index holds.
