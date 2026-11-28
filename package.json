@@ -21,12 +21,14 @@
     "!src/creator-test-harness.ts",
     "!src/sqlite-test-handle.ts",
     "!src/test-timeout.ts",
+    "!src/queries/freeze.ts",
     "schema/*.sql",
     "README.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],
   "scripts": {
+    "freeze:queries": "bun --no-install src/queries/freeze.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test --no-install --timeout $(bun --no-install src/test-timeout.ts) src"
   },
@@ -34,5 +36,8 @@
     "@curlewlabs-com/d1-query-plan-gate": "https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz",
     "@types/bun": "1.4.4",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@curlewlabs-com/d1-typed-query": "https://github.com/curlewlabs-com/d1-typed-query/releases/download/v0.5.0/curlewlabs-com-d1-typed-query-0.5.0.tgz"
   }
 }

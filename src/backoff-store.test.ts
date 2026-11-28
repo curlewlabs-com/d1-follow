@@ -38,4 +38,15 @@ describe("backoff", () => {
     await clearBackoff(db, STATELESS_CLASS);
     expect(await readBackoff(db)).toEqual(new Map());
   });
+
+  test("clears only the requested class's wait", async () => {
+    const otherClass = STATELESS_CLASS + 1;
+    const backoff = { waitMs: 3_600_000, nextAttemptAtMs: AT_MS + 3_600_000 };
+    await setBackoff(db, STATELESS_CLASS, backoff);
+    await setBackoff(db, otherClass, backoff);
+
+    await clearBackoff(db, STATELESS_CLASS);
+
+    expect(await readBackoff(db)).toEqual(new Map([[otherClass, backoff]]));
+  });
 });

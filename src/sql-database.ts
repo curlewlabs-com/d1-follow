@@ -1,5 +1,6 @@
 // The SQL handle and row validation shared by the creator's stores.
 // SQLite tests use the same contract as D1, including transactional batches.
+import type { BoundQuery } from "@curlewlabs-com/d1-typed-query/contract";
 
 export interface SqlStatement {
   bind(...values: unknown[]): SqlStatement;
@@ -13,6 +14,10 @@ export interface SqlDatabase {
   prepare(query: string): SqlStatement;
   // Runs the statements as one transaction, as D1's batch does.
   batch(statements: SqlStatement[]): Promise<unknown[]>;
+}
+
+export function prepareBound(db: SqlDatabase, query: BoundQuery): SqlStatement {
+  return db.prepare(query.sql).bind(...query.params);
 }
 
 // A row this store cannot read as the schema promises: a schema drift or a

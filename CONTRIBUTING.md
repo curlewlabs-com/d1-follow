@@ -16,6 +16,12 @@ bun run typecheck
 bun run test
 ```
 
+After editing an authored registry under `src/queries/`, run
+`bun run freeze:queries` and commit its generated module. CI checks the frozen
+files against the authored queries before running the query-plan tests. The
+package ships the frozen modules and their authoring types. Its running entries
+load the contract from d1-typed-query to bind the frozen SQL.
+
 eslint runs in CI through ci-baseline. To run the same check locally, after
 installing dependencies: `<a ci-baseline checkout>/lib/lint-local.sh`. It runs
 the ci-baseline commit this repository's workflows pin.

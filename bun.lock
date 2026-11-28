@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "@curlewlabs-com/d1-follow",
+      "dependencies": {
+        "@curlewlabs-com/d1-typed-query": "https://github.com/curlewlabs-com/d1-typed-query/releases/download/v0.5.0/curlewlabs-com-d1-typed-query-0.5.0.tgz",
+      },
       "devDependencies": {
         "@curlewlabs-com/d1-query-plan-gate": "https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz",
         "@types/bun": "1.4.4",
@@ -13,6 +16,8 @@
   },
   "packages": {
     "@curlewlabs-com/d1-query-plan-gate": ["@curlewlabs-com/d1-query-plan-gate@https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz", {}, "sha512-D8K1pAcsJ61/CsL0eQ9w0bt7OSy/Es+eDXx06NFeoqehkmjYwriHdEaZluGf/yFBNgPEhfHDHd+B5RX+W+lMRw=="],
+
+    "@curlewlabs-com/d1-typed-query": ["@curlewlabs-com/d1-typed-query@https://github.com/curlewlabs-com/d1-typed-query/releases/download/v0.5.0/curlewlabs-com-d1-typed-query-0.5.0.tgz", {}, "sha512-MK7K5JfYo0G8Vh1W+KPw4TbevD8lOvb5ODHTZ2cY03amhvC8bxW8aS2vgoFMB9Mk1ivjgxcqFi0nab5ma9yBEA=="],
 
     "@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
 
