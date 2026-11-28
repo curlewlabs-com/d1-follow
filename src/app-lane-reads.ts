@@ -1,8 +1,10 @@
 // The creator's reads of the app database's lane tables (schema/lane.sql).
+import { APP_LANE_QUERIES } from "./queries/app-lane.generated";
 import {
   CreatorStoreError,
   field,
   integerField,
+  prepareBound,
   stringField,
   type SqlDatabase,
 } from "./sql-database";
@@ -12,9 +14,8 @@ import { LANE_CHANGED_BY } from "./lane";
 // Planned against schema/lane.sql rather than creator.sql. Each reads by the
 // change log's key or the record's.
 export const CREATOR_APP_SQL = {
-  laneChangesAfter:
-    "SELECT lane, seq, from_holder, to_holder, changed_at_ms, changed_by FROM follow_lane_change WHERE lane = ? AND seq > ? ORDER BY seq LIMIT ?",
-  laneHolders: "SELECT holder FROM follow_lane",
+  laneChangesAfter: APP_LANE_QUERIES.laneChangesAfter.sql,
+  laneHolders: APP_LANE_QUERIES.laneHolders.sql,
 } as const;
 
 // One row of the app's lane change log (schema/lane.sql).
@@ -42,10 +43,10 @@ export async function readLaneChangesAfter(
   afterSeq: number,
   limit: number,
 ): Promise<LaneChangeRow[]> {
-  const { results } = await appDb
-    .prepare(CREATOR_APP_SQL.laneChangesAfter)
-    .bind(laneCode, afterSeq, limit)
-    .all();
+  const { results } = await prepareBound(
+    appDb,
+    APP_LANE_QUERIES.laneChangesAfter.bound({ laneCode, afterSeq, limit }),
+  ).all();
   return results.map((row) => {
     const code = integerField(row, "changed_by");
     const changedBy = CHANGED_BY_OF_CODE.get(code);
@@ -66,6 +67,9 @@ export async function readLaneChangesAfter(
 
 // Every lane's current holder, which the release rule never releases.
 export async function readLaneHolders(appDb: SqlDatabase): Promise<string[]> {
-  const { results } = await appDb.prepare(CREATOR_APP_SQL.laneHolders).all();
+  const { results } = await prepareBound(
+    appDb,
+    APP_LANE_QUERIES.laneHolders.bound({}),
+  ).all();
   return results.map((row) => stringField(row, "holder"));
 }
