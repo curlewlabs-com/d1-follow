@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@curlewlabs-com/d1-query-plan-gate": "https://github.com/curlewlabs-com/d1-query-plan-gate/releases/download/v0.6.0/curlewlabs-com-d1-query-plan-gate-0.6.0.tgz",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   },
   "dependencies": {
